@@ -1,0 +1,259 @@
+/* diff-review: the diff panel on the right, the button in the header, the hint above the input field.
+   Only page variables: the tokens.css tokens (any theme), and where the Clean theme has its own values (--c-*: sizes 14/20 and 12/16,
+   translucent fills and lines), they are taken first, with a fallback token. There are no colours of its own: the dark scheme and themes work by themselves.
+   Buttons are page classes (.btn, .btn.primary, .btn.quiet, .seg): the theme draws them. */
+
+.dr {
+  --dr-fs: var(--c-fs, var(--text-sm)); --dr-fs-s: var(--c-fs-s, var(--text-xs)); --dr-fs-code: var(--c-fs-13, var(--text-xs));
+  --dr-lh: var(--c-lh, 1.45); --dr-lh-s: var(--c-lh-s, 1.35);
+  --dr-t1: var(--c-t1, var(--foreground)); --dr-t2: var(--c-t2, var(--muted-foreground));
+  --dr-t3: var(--c-t3, color-mix(in oklab, var(--muted-foreground) 55%, transparent));
+  --dr-fill: var(--c-fill, var(--muted)); --dr-hover: var(--c-hover, var(--accent));
+  --dr-line: var(--c-line, var(--border)); --dr-line-strong: var(--c-line-strong, var(--input)); --dr-ring: var(--c-ring, var(--ring));
+  --dr-add: color-mix(in oklab, var(--success) 11%, transparent); --dr-add-n: color-mix(in oklab, var(--success) 20%, transparent);
+  --dr-del: color-mix(in oklab, var(--destructive) 10%, transparent); --dr-del-n: color-mix(in oklab, var(--destructive) 18%, transparent);
+  --dr-num-w: 3.6em;
+  position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0;
+  container: dr / inline-size;
+  font: 400 var(--dr-fs)/var(--dr-lh) var(--font, var(--font-ui)); letter-spacing: -0.1px; color: var(--dr-t1);
+  outline: 0;
+}
+.dr :where(button, select, textarea, .dr-grip):focus-visible { outline: 2px solid var(--dr-ring); outline-offset: 1px; }
+.dr-grow { flex: 1; }
+
+/* --- page layout: panel width and "full width" (the plugin sets the classes on <html>) --- */
+@media (min-width: 761px) {
+  html.dr-on .app.with-side { --right-w: var(--dr-w, clamp(380px, 42vw, 720px)) !important; }   /* the panel's own divider instead of the core's divider */
+  html.dr-on .app.with-side > .grip.right { display: none; }
+  html.dr-full .app.with-side { grid-template-columns: var(--left-w) minmax(0, 1fr) !important; }
+  html.dr-full .app.with-side > main { display: none; }
+  html.dr-full .app.with-side > .side { margin-inline-start: 0 !important; border-inline-start: 0 !important; border-radius: var(--radius-xl) !important; }
+}
+.dr-grip { position: absolute; z-index: 5; inset-block: 0; inset-inline-start: 0; width: 8px; cursor: col-resize; touch-action: none; }
+.dr-grip::after { content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; width: 2px; background: transparent; transition: background var(--dur-hover, 120ms); }
+.dr-grip:hover::after, .dr-grip:focus-visible::after, .dr-grip.dr-dragging::after { background: var(--dr-ring); }
+.dr-grip:focus-visible { outline: 0; }
+html.dr-full .dr-grip { display: none; }
+
+/* --- panel header: title and summary on the left, icons on the right (as in the page's side panels) --- */
+.dr-head { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: 4px 8px 4px 12px; border-bottom: 1px solid var(--border); flex: none; }
+.dr-heading { flex: 1; min-width: 0; display: grid; }
+.dr-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; font-size: var(--dr-fs); line-height: var(--dr-lh); color: var(--dr-t1); }
+.dr-sub { display: flex; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; column-gap: 8px; font-size: var(--dr-fs-s); line-height: var(--dr-lh-s); color: var(--dr-t2); }
+.dr-base { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dr-live { color: var(--dr-t1); }
+.dr-live::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-inline-start: 6px; border-radius: 50%; background: var(--primary); animation: dr-pulse 1.4s ease-in-out infinite; vertical-align: 1px; }
+.dr-acts { display: flex; gap: 4px; align-items: center; }
+.dr-ico { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--dr-t2); cursor: pointer; flex: none; }
+.dr-ico:hover { background: var(--dr-fill); color: var(--dr-t1); }
+.dr-ico[aria-pressed="true"] { color: var(--dr-t1); background: var(--dr-fill); }
+.dr-wrapbtn[aria-pressed="false"] { color: var(--dr-t3); }
+.dr-wt { max-width: 11em; height: 24px; font: 500 var(--dr-fs-s)/var(--dr-lh-s) var(--font, var(--font-ui)); color: var(--dr-t1); background: var(--dr-fill); border: 0; border-radius: 8px; padding: 0 22px 0 8px; }
+.dr-spin svg { animation: dr-rot .9s linear infinite; }
+
+/* --- remarks bar: how many there are and "Send to agent" --- */
+.dr-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: 5px 12px; border-bottom: 1px solid var(--border); background: var(--dr-hover); flex: none; }
+.dr-bar[hidden] { display: none; }
+.dr-count-line { flex: 1; min-width: 8em; font-weight: 500; }
+.dr-stale-n { color: var(--warning); font-weight: 400; }
+.dr-hint { flex: 1; color: var(--dr-t2); font-size: var(--dr-fs-s); line-height: var(--dr-lh-s); }
+.dr-msg { flex-basis: 100%; font-size: var(--dr-fs-s); line-height: var(--dr-lh-s); color: var(--success); }
+.dr-bad { color: var(--destructive); }
+
+/* --- body: the file list, remarks, files --- */
+.dr-body { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; outline: 0; font-family: var(--font-code); font-size: var(--dr-fs-code); line-height: 1.5; }
+.dr-note { padding: 4px 12px; color: var(--dr-t2); font: 400 var(--dr-fs-s)/var(--dr-lh-s) var(--font, var(--font-ui)); }
+.dr-note.dr-bad { color: var(--destructive); }
+.dr-group { padding: 8px 12px; border-bottom: 1px solid var(--border); font: 400 var(--dr-fs)/var(--dr-lh) var(--font, var(--font-ui)); }
+.dr-group h4 { margin: 0; font-size: var(--dr-fs); font-weight: 500; }
+.dr-group-old h4 { color: var(--warning); }
+.dr-group-lead { margin: 2px 0 8px; font-size: var(--dr-fs-s); line-height: var(--dr-lh-s); color: var(--dr-t2); }
+.dr-group > .dr-remark { margin-inline: 0; }
+.dr-group > .dr-remark + .dr-remark, .dr-group > h4 + .dr-remark { margin-top: 8px; }
+
+.dr-index { border-bottom: 1px solid var(--border); font: 400 var(--dr-fs-s)/var(--dr-lh-s) var(--font, var(--font-ui)); padding: 2px 8px 2px 12px; }
+.dr-index-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.dr-index-toggle { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px 2px 0; border: 0; background: none; color: var(--dr-t1); font-weight: 500; cursor: pointer; border-radius: 6px; }
+.dr-index-toggle .dr-icon { transition: transform var(--dur-fast, 160ms) var(--ease-out, ease); }
+.dr-index-toggle.dr-open .dr-icon { transform: rotate(90deg); }
+.dr-index-list { display: grid; margin-top: 4px; max-height: 12.5em; overflow: auto; }
+.dr-index-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 3px 8px 3px 0; border: 0; border-radius: 6px; background: none; text-align: start; cursor: pointer; color: var(--dr-t1); font: inherit; }
+.dr-index-row:hover { background: var(--dr-hover); }
+.dr-index-row .dr-path { flex: 1; min-width: 0; }
+
+.dr-file { border-bottom: 1px solid var(--border); }
+.dr-file-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; flex-wrap: nowrap; gap: 4px 8px; min-height: 30px; padding: 2px 8px 2px 6px; background: var(--background); border-bottom: 1px solid var(--border); font: 400 var(--dr-fs-s)/var(--dr-lh-s) var(--font, var(--font-ui)); }
+.dr-path { flex: 1; min-width: 4em; display: flex; font-family: var(--font-code); font-size: var(--dr-fs-code); }
+.dr-dir { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dr-t2); }   /* a long folder is shortened, the file name stays whole */
+.dr-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dr-t1); font-weight: 500; }
+.dr-st { width: max-content; font-size: var(--dr-fs-s); color: var(--dr-t2); white-space: nowrap; }   /* without width: max-content the label in the flex header shrank to two letters */
+.dr-dotst { display: inline-block; width: 6px; height: 6px; margin: 0 5px; border-radius: 50%; background: var(--dr-t3); flex: none; }
+.dr-dotst-U, .dr-dotst-A { background: var(--success); }
+.dr-dotst-D { background: var(--destructive); }
+.dr-st-U, .dr-st-A { color: var(--success); }
+.dr-st-D { color: var(--destructive); }
+.dr-stat { font-size: var(--dr-fs-s); color: var(--dr-t2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dr-plus { color: var(--success); }
+.dr-minus { color: var(--destructive); }
+.dr-pill { display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 5px; border-radius: 4px; background: var(--c-badge, var(--muted-2)); color: var(--dr-t1); font: 500 var(--dr-fs-s)/16px var(--font, var(--font-ui)); }
+.dr-seg { flex: none; }
+.dr-nolines { padding: 12px 16px; color: var(--dr-t2); font: 400 var(--dr-fs-s)/var(--dr-lh-s) var(--font, var(--font-ui)); }
+.dr-fold .dr-icon { transition: transform var(--dur-fast, 160ms) var(--ease-out, ease); }
+.dr-fold.dr-open .dr-icon { transform: rotate(90deg); }
+
+.dr-hunk-head { display: flex; align-items: center; gap: 4px; padding: 3px 12px 3px 8px; background: var(--dr-hover); color: var(--dr-t2); font-size: var(--dr-fs-s); }
+.dr-hunk-head.dr-ok { opacity: .75; }
+.dr-hdr { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dr-range { color: var(--dr-t2); }
+.dr-ctx { color: var(--dr-t1); }
+.dr-accept { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--dr-t2); font: 500 var(--dr-fs-s)/var(--dr-lh-s) var(--font, var(--font-ui)); cursor: pointer; flex: none; }
+.dr-accept:hover { background: var(--dr-fill); color: var(--dr-t1); }
+.dr-accept.dr-on { color: var(--success); }
+
+/* lines: number (a click makes a remark), sign, text with syntax highlighting; wrapping with a hanging indent so the continuation reads well */
+.dr-row { display: grid; grid-template-columns: var(--dr-num-w) 1.6ch minmax(0, 1fr) auto; align-items: baseline; }
+.dr-row.dr-add { background: var(--dr-add); }
+.dr-row.dr-del { background: var(--dr-del); }
+.dr-row.dr-add .dr-num { background: var(--dr-add-n); }
+.dr-row.dr-del .dr-num { background: var(--dr-del-n); }
+.dr-row.dr-picked { box-shadow: inset 2px 0 0 var(--primary); background: color-mix(in oklab, var(--primary) 14%, transparent); }
+.dr-num { position: relative; align-self: stretch; font: inherit; text-align: end; color: var(--dr-t2); background: none; border: 0; padding: 0 8px 0 4px; cursor: pointer; user-select: none; font-variant-numeric: tabular-nums; }
+.dr-plusmark { position: absolute; inset: 0; display: none; place-items: center; background: var(--primary); color: var(--primary-foreground); font-weight: 600; }
+.dr-num:hover .dr-plusmark, .dr-num:focus-visible .dr-plusmark { display: grid; }
+.dr-num:focus-visible { outline-offset: -2px; }
+.dr-sign { color: var(--dr-t3); user-select: none; text-align: center; }
+.dr-add .dr-sign { color: var(--success); }
+.dr-del .dr-sign { color: var(--destructive); }
+.dr-text { white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; padding-inline: calc(var(--ind, 0ch) + 2ch) 8px; text-indent: calc(-1 * (var(--ind, 0ch) + 2ch)); }
+.dr-fmt { align-self: center; display: inline-grid; place-items: center; width: 20px; height: 20px; margin-inline-end: 6px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--dr-t3); cursor: pointer; }
+.dr-fmt:hover, .dr-fmt.dr-on { background: var(--dr-fill); color: var(--dr-t1); }
+.dr-pretty { margin: 0; padding: 6px 12px 6px calc(var(--dr-num-w) + 1.6ch); background: var(--dr-hover); font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; border-bottom: 1px solid var(--border); }
+
+/* without wrapping: the hunk's lines run sideways (each hunk scrolls on its own), the line number and headers stay in place */
+.dr-nowrap .dr-lines { overflow-x: auto; scrollbar-width: thin; }
+.dr-nowrap .dr-lines-in { width: max-content; min-width: 100%; }   /* width of the longest line: the background of all lines has one width */
+.dr-nowrap .dr-text { white-space: pre; overflow-wrap: normal; padding-inline: 0 16px; text-indent: 0; }
+.dr-nowrap .dr-num { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--background); }
+.dr-nowrap .dr-row.dr-add .dr-num { background: linear-gradient(var(--dr-add-n), var(--dr-add-n)), var(--background); }
+.dr-nowrap .dr-row.dr-del .dr-num { background: linear-gradient(var(--dr-del-n), var(--dr-del-n)), var(--background); }
+.dr-nowrap .dr-remark { position: sticky; inset-inline-start: calc(var(--dr-num-w) + 8px); width: calc(100cqw - var(--dr-num-w) - 24px); margin-inline: calc(var(--dr-num-w) + 8px) 0; box-sizing: border-box; }
+
+/* a remark under a line is a card, like threads: a thin border, radius 12 */
+.dr-remark { margin: 6px 12px 8px var(--dr-num-w); padding: 8px 12px; border: 1px solid var(--dr-line); border-radius: var(--radius-lg, 12px); background: var(--background); font: 400 var(--dr-fs)/var(--dr-lh) var(--font, var(--font-ui)); letter-spacing: -0.1px; }
+.dr-remark.dr-outdated { border-color: color-mix(in oklab, var(--warning) 45%, var(--dr-line)); }
+.dr-remark-top { display: flex; align-items: center; gap: 6px; color: var(--dr-t2); }
+.dr-remark-top .dr-icon { flex: none; }
+.dr-where { font-family: var(--font-code); font-size: var(--dr-fs-s); line-height: var(--dr-lh-s); color: var(--dr-t2); overflow-wrap: anywhere; }
+.dr-tag { font-size: var(--dr-fs-s); line-height: 16px; color: var(--warning); background: color-mix(in oklab, var(--warning) 14%, transparent); border-radius: 4px; padding: 0 6px; margin-inline-start: auto; white-space: nowrap; }
+.dr-remark-text { margin: 4px 0 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dr-remark-acts { display: flex; gap: 4px; margin-inline: -6px; }
+.dr-link { font: 500 var(--dr-fs-s)/var(--dr-lh-s) var(--font, var(--font-ui)); color: var(--dr-t2); background: none; border: 0; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
+.dr-link:hover { background: var(--dr-fill); color: var(--dr-t1); }
+.dr-link.dr-danger:hover { color: var(--destructive); }
+.dr-old { margin: 6px 0; padding: 6px 8px; max-height: 10em; overflow: auto; background: var(--dr-fill); border-radius: 8px; font-family: var(--font-code); font-size: var(--dr-fs-code); white-space: pre; }
+
+/* markdown "as rendered": the page render, changed blocks are marked by a stripe on the left */
+.dr-doc { font-family: var(--font, var(--font-ui)); }
+.dr-doc-info { padding: 3px 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dr-t2); font: 400 11px/16px var(--font, var(--font-ui)); border-bottom: 1px solid var(--border); }
+.dr-md { padding: 12px 16px 20px; font: 400 var(--dr-fs)/var(--dr-lh) var(--font, var(--font-ui)); overflow-wrap: anywhere; }
+.dr-md-block { margin-inline-start: -10px; padding-inline-start: 7px; border-inline-start: 3px solid transparent; border-radius: 2px; }
+.dr-md-block.dr-md-new { border-inline-start-color: var(--success); background: var(--dr-add); }
+.dr-md .md > :first-child { margin-top: 0; }
+.dr-md .md > :last-child { margin-bottom: 0; }
+.dr-md-block + .dr-md-block { margin-top: 10px; }
+.dr-md pre { overflow: auto; }
+.dr-md table { border-collapse: collapse; }
+.dr-md th, .dr-md td { border: 1px solid var(--dr-line); padding: 3px 8px; }
+.dr-md img { max-width: 100%; }
+
+/* empty, error and loading */
+.dr-empty { display: grid; justify-items: center; gap: 6px; padding: 48px 24px; text-align: center; font: 400 var(--dr-fs)/var(--dr-lh) var(--font, var(--font-ui)); }
+.dr-empty-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--dr-fill); color: var(--dr-t2); margin-bottom: 4px; }
+.dr-empty-title { font-weight: 500; }
+.dr-empty-text { max-width: 30em; color: var(--dr-t2); font-size: var(--dr-fs-s); line-height: var(--dr-lh-s); overflow-wrap: anywhere; margin-bottom: 8px; }
+.dr-skel { display: grid; gap: 10px; padding: 16px; }
+.dr-skel-line { height: 12px; border-radius: 6px; background: var(--dr-fill); animation: dr-pulse 1.4s ease-in-out infinite; }
+.dr-skel-line:nth-child(3n+1) { width: 92%; }
+.dr-skel-line:nth-child(3n+2) { width: 64%; }
+.dr-skel-line:nth-child(3n) { width: 78%; }
+
+/* the remark editor at the bottom */
+.dr-dock { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 16px 12px; border-top: 1px solid var(--border); background: var(--background); font: 400 var(--dr-fs)/var(--dr-lh) var(--font, var(--font-ui)); }
+.dr-dock[hidden] { display: none; }
+.dr-dock-row { display: flex; align-items: center; gap: 6px; color: var(--dr-t2); }
+.dr-dock-row .dr-where { flex: 0 1 auto; min-width: 0; }
+.dr-ta { width: 100%; box-sizing: border-box; min-height: 4.5em; resize: vertical; font: 400 var(--dr-fs)/var(--dr-lh) var(--font, var(--font-ui)); color: var(--dr-t1); background: var(--background); border: 1px solid var(--dr-line); border-radius: 8px; padding: 8px 10px; }
+.dr-ta:focus { outline: 0; border-color: var(--dr-line-strong); }
+.dr-ta::placeholder { color: var(--dr-t2); }
+.dr-keys { color: var(--dr-t2); font-size: var(--dr-fs-s); line-height: var(--dr-lh-s); }
+
+/* --- the button in the session header and the agent's hint --- */
+.dr-hbtn { display: inline-flex; align-items: center; gap: 4px; }
+.dr-hbtn.dr-active { background: var(--c-fill, var(--accent)); }
+.dr-badge { display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 5px; border-radius: 4px; background: var(--c-badge, var(--muted-2)); color: var(--c-t1, var(--foreground)); font-size: var(--c-fs-s, var(--text-xs)); line-height: 16px; font-weight: 500; }
+.dr-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warning); }
+.dr-suggest { display: flex; align-items: center; gap: var(--space-2); margin: 0 auto var(--space-2); max-width: var(--column); padding: 6px 8px 6px 12px; border: 1px solid var(--c-line, var(--border)); border-radius: var(--radius-lg); background: var(--c-hover, var(--muted)); font-size: var(--c-fs, var(--text-sm)); color: var(--c-t1, var(--foreground)); }
+.dr-suggest > .dr-icon { color: var(--c-t2, var(--muted-foreground)); flex: none; }
+.dr-suggest-text { flex: 1; min-width: 0; }
+.dr-suggest .dr-ico { color: var(--c-t2, var(--muted-foreground)); }
+.dr-suggest .dr-ico:hover { background: var(--c-fill, var(--accent)); color: var(--c-t1, var(--foreground)); }
+/* the slot host above the input field with no visible children was drawn as an empty plate */
+.slot-host.composer:not(:has(> :not([hidden]))) { display: none; }
+
+/* --- narrow panel: the summary and buttons wrap, the excess is removed --- */
+@container dr (max-width: 440px) {
+  .dr-head { padding-inline-start: 12px; }
+  .dr-bar { padding-inline: 12px; }
+  .dr-stat { display: none; }
+  .dr-file-head { padding-inline-end: 8px; }
+  .dr-remark { margin-inline-end: 8px; }
+  .dr-index-row .dr-stat { display: none; }
+}
+@container dr (max-width: 360px) {
+  .dr-wt, .dr-basesel { max-width: 7em; }
+  .dr-seg button { padding-inline: 6px; }
+}
+
+/* --- phone: the panel fills the screen (the core draws it that way), large tap targets, a 16px field so Safari does not zoom --- */
+@media (min-width: 761px) and (max-width: 1100px) { html.dr-on .dr-hlabel { display: none; } }   /* the feed is narrow while the panel is open: the header button keeps only the icon and the counter */
+@media (max-width: 760px) {
+  .dr-fullbtn, .dr-grip, .dr-wrapbtn { display: none; }
+  .dr-head { padding-inline-end: 8px; }
+}
+@media (pointer: coarse) {
+  .dr-keys-kb { display: none; }
+  .dr-ico { width: 36px; height: 36px; }
+  .dr-num { min-width: 44px; min-height: 32px; }
+  .dr-link, .dr-accept { min-height: 32px; }
+  .dr-fmt { width: 32px; height: 32px; }
+  .dr-index-row { min-height: 36px; }
+  .dr-ta { font-size: max(16px, var(--dr-fs)); }
+  .dr-dock { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+}
+@keyframes dr-pulse { 50% { opacity: .45; } }
+@keyframes dr-rot { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .dr-skel-line, .dr-live::after, .dr-spin svg { animation: none; }
+  .dr-fold .dr-icon, .dr-index-toggle .dr-icon, .dr-grip::after { transition: none; }
+}
+
+/* --- the session's works and the comparison basis: a compact bar under the header --- */
+.dr-pick { display: grid; gap: 4px; padding: 6px 12px; border-bottom: 1px solid var(--border); flex: none; }
+.dr-pick-note, .dr-pick-lbl { font-size: var(--dr-fs-s); line-height: var(--dr-lh-s); color: var(--dr-t2); }
+.dr-works { display: flex; flex-wrap: wrap; gap: 6px; }
+.dr-work { display: grid; text-align: start; max-width: 100%; min-width: 0; gap: 0; padding: 4px 10px; border: 0; border-radius: 8px; background: var(--dr-fill); color: var(--dr-t1); cursor: pointer; font: inherit; }
+.dr-work:hover { background: var(--dr-hover); }
+.dr-work.dr-on { box-shadow: inset 0 0 0 1px var(--primary); }
+.dr-work-t { font: 500 var(--dr-fs-s)/var(--dr-lh-s) var(--font, var(--font-ui)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22em; }
+.dr-work-s { font-size: 11px; line-height: 14px; color: var(--dr-t2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22em; }
+.dr-pickrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.dr-pickrow .dr-wt { max-width: 100%; text-overflow: ellipsis; }
+/* a drop-down with an arrow: the select and a chevron icon over its right edge (the icon lets clicks through to the select) */
+.dr-selbox { position: relative; display: inline-grid; min-width: 0; }
+.dr-selbox > .dr-wt { grid-area: 1 / 1; width: 100%; max-width: none; }
+.dr-selbox > .dr-icon { grid-area: 1 / 1; justify-self: end; align-self: center; margin-inline-end: 5px; color: var(--dr-t2); pointer-events: none; }
+.dr-selbox:hover > .dr-icon, .dr-selbox:focus-within > .dr-icon { color: var(--dr-t1); }
+.dr-worksel { flex: 1 1 10em; }
+.dr-basesel { flex: 0 1 auto; max-width: 12em; }
+.dr-ref { height: 24px; min-width: 8em; flex: 1; max-width: 16em; font: 400 var(--dr-fs-s)/var(--dr-lh-s) var(--font, var(--font-ui)); color: var(--dr-t1); background: var(--dr-fill); border: 0; border-radius: 8px; padding: 0 8px; }
+.dr-empty-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }

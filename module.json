@@ -1,0 +1,19 @@
+{
+ "name": "diff-review",
+ "version": "0.3.0",
+ "api": "^2.6",
+ "description": "The diff of what an agent did: a panel of the session's works (by the journal and its executors) with a choice of the comparison basis, /diff <text> finds the right work, hub diff open shows the owner the diff; remarks (on lines or on the whole diff) pile up as drafts and go to the session in one message",
+ "run": [
+  "python3",
+  "main.py"
+ ],
+ "capabilities": [
+  "http",
+  "cli",
+  "prompt"
+ ],
+ "commands": {
+  "diff": "show the owner a diff: hub diff open [<repository or copy>] [--base <ref>] [--title \"<task>\"]"
+ },
+ "web": "web/main.js"
+}
