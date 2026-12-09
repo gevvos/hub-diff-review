@@ -23,7 +23,10 @@
 
 /* --- page layout: panel width and "full width" (the plugin sets the classes on <html>) --- */
 @media (min-width: 761px) {
-  html.dr-on .app.with-side { --right-w: var(--dr-w, clamp(380px, 42vw, 720px)) !important; }   /* the panel's own divider instead of the core's divider */
+  /* the panel's own divider instead of the core's divider. The width kept in the browser was clamped only when it was set: a window that is
+     narrower now (or an open sidebar) pushed the grid out of the screen, so the width is capped here, live: the list on the left, the gaps and 240px for the feed stay */
+  html.dr-on .app.with-side { --right-w: min(var(--dr-w, clamp(380px, 42vw, 720px)), max(320px, calc(100vw - var(--left-w) - 4 * var(--gap) - 240px))) !important; }
+  html.dr-on .side > .slot { grid-template-columns: minmax(0, 1fr); }   /* the core's slot grid has an auto column: it grew to the widest line */
   html.dr-on .app.with-side > .grip.right { display: none; }
   html.dr-full .app.with-side { grid-template-columns: var(--left-w) minmax(0, 1fr) !important; }
   html.dr-full .app.with-side > main { display: none; }
@@ -49,7 +52,7 @@ html.dr-full .dr-grip { display: none; }
 .dr-ico:hover { background: var(--dr-fill); color: var(--dr-t1); }
 .dr-ico[aria-pressed="true"] { color: var(--dr-t1); background: var(--dr-fill); }
 .dr-wrapbtn[aria-pressed="false"] { color: var(--dr-t3); }
-.dr-wt { max-width: 11em; height: 24px; font: 500 var(--dr-fs-s)/var(--dr-lh-s) var(--font, var(--font-ui)); color: var(--dr-t1); background: var(--dr-fill); border: 0; border-radius: 8px; padding: 0 22px 0 8px; }
+.dr-wt { max-width: 11em; min-width: 0; text-overflow: ellipsis; height: 24px; font: 500 var(--dr-fs-s)/var(--dr-lh-s) var(--font, var(--font-ui)); color: var(--dr-t1); background: var(--dr-fill); border: 0; border-radius: 8px; padding: 0 22px 0 8px; }
 .dr-spin svg { animation: dr-rot .9s linear infinite; }
 
 /* --- remarks bar: how many there are and "Send to agent" --- */
@@ -254,7 +257,7 @@ html.dr-full .dr-grip { display: none; }
 }
 
 /* --- the session's works and the comparison basis: a compact bar under the header --- */
-.dr-pick { display: grid; gap: 4px; padding: 6px 12px; border-bottom: 1px solid var(--border); flex: none; }
+.dr-pick { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 6px 12px; border-bottom: 1px solid var(--border); flex: none; }
 .dr-pick-note, .dr-pick-lbl { font-size: var(--dr-fs-s); line-height: var(--dr-lh-s); color: var(--dr-t2); }
 .dr-works { display: flex; flex-wrap: wrap; gap: 6px; }
 .dr-work { display: grid; text-align: start; max-width: 100%; min-width: 0; gap: 0; padding: 4px 10px; border: 0; border-radius: 8px; background: var(--dr-fill); color: var(--dr-t1); cursor: pointer; font: inherit; }
@@ -265,7 +268,7 @@ html.dr-full .dr-grip { display: none; }
 .dr-pickrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .dr-pickrow .dr-wt { max-width: 100%; text-overflow: ellipsis; }
 /* a drop-down with an arrow: the select and a chevron icon over its right edge (the icon lets clicks through to the select) */
-.dr-selbox { position: relative; display: inline-grid; min-width: 0; }
+.dr-selbox { position: relative; display: inline-grid; grid-template-columns: minmax(0, 1fr); min-width: 0; max-width: 100%; }   /* a select is as wide as its longest option: the box shrinks, the caption is cut */
 .dr-selbox > .dr-wt { grid-area: 1 / 1; width: 100%; max-width: none; }
 .dr-selbox > .dr-icon { grid-area: 1 / 1; justify-self: end; align-self: center; margin-inline-end: 5px; color: var(--dr-t2); pointer-events: none; }
 .dr-selbox:hover > .dr-icon, .dr-selbox:focus-within > .dr-icon { color: var(--dr-t1); }

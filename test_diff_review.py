@@ -1161,6 +1161,21 @@ class Web(unittest.TestCase):
         self.assertIn('T("view.split_narrow", { px: SPLIT_MIN })', source)   # a hint instead of a silent switch-off
         self.assertRegex(self.css(), r"@media \(max-width: 760px\)\s*\{[^}]*\.dr-viewseg \{ display: none; \}")
 
+    def test_panel_never_outgrows_the_window(self):
+        """The width kept in the browser is capped by CSS against the live window (a narrower window or an open sidebar used to push the page
+        grid out of the screen: horizontal scroll, the right half of a split cut); the slot and the strips have shrinkable columns."""
+        css = self.css()
+        rule = re.search(r"html\.dr-on \.app\.with-side \{ --right-w: ([^;]*) !important; \}", css)
+        self.assertIsNotNone(rule)
+        width = rule.group(1)
+        self.assertIn("var(--dr-w", width)
+        self.assertRegex(width, r"^min\(")   # the stored width is the upper bound
+        for part in ("100vw", "var(--left-w)", "var(--gap)", "240px"):   # the window, the list, the gaps, what the feed keeps
+            self.assertIn(part, width)
+        self.assertRegex(css, r"html\.dr-on \.side > \.slot \{ grid-template-columns: minmax\(0, 1fr\); \}")
+        self.assertRegex(css, r"\.dr-pick \{[^}]*grid-template-columns: minmax\(0, 1fr\)")
+        self.assertRegex(css, r"\.dr-selbox \{[^}]*grid-template-columns: minmax\(0, 1fr\)")
+
     def test_split_markup_and_the_two_sides_of_a_line(self):
         """A row is two halves in one grid row; each half is a normal line with its own side and only its own number."""
         source, css = self.main_js(), self.css()
