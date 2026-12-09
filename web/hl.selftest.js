@@ -1,7 +1,7 @@
 // Self-test of hl.js. Without node (some machines do not have it) it can be run on the hub page: in the console
 //   (await import("/mod/diff-review/web/hl.selftest.js")).selftest(window.hljs, window.marked)
 // With node: `node hl.selftest.js` (there is no hljs or marked there, so only the pure part is tested). Returns a list of failures.
-import { highlightRows, indentOf, isJson, isMarkdown, langOf, mdBlocks, prettyLine, splitHtml } from "./hl.js";
+import { highlightRows, indentOf, isJson, isMarkdown, langOf, mdBlocks, prettyLine, splitHtml, splitPairs } from "./hl.js";
 
 export function selftest(hljs, marked) {
   const bad = [];
@@ -40,6 +40,25 @@ export function selftest(hljs, marked) {
   eq("pretty key tail", pk?.split("\n").pop(), "}");
   const multi = '    "build": "vite build --mode production", "test": "vitest run --coverage --reporter=verbose", "lint": "eslint ."';
   eq("pretty pairs", prettyLine(multi)?.split("\n"), ['"build": "vite build --mode production",', '"test": "vitest run --coverage --reporter=verbose",', '"lint": "eslint ."']);
+
+  // side by side: hunk lines aligned in pairs {l: old row, r: new row}, null is a filler
+  const P = (rows) => splitPairs(rows);
+  const C = (o, n) => [" ", o, n, "c"], D = (o) => ["-", o, null, "d"], A = (n) => ["+", null, n, "a"];
+  eq("pairs context", P([C(1, 1), C(2, 2)]), [{ l: 0, r: 0 }, { l: 1, r: 1 }]);
+  eq("pairs replace", P([C(1, 1), D(2), A(2), C(3, 3)]), [{ l: 0, r: 0 }, { l: 1, r: 2 }, { l: 3, r: 3 }]);
+  eq("pairs more deletions", P([D(1), D(2), D(3), A(1)]), [{ l: 0, r: 3 }, { l: 1, r: null }, { l: 2, r: null }]);
+  eq("pairs more additions", P([D(1), A(1), A(2), A(3)]), [{ l: 0, r: 1 }, { l: null, r: 2 }, { l: null, r: 3 }]);
+  eq("pairs lone deletion", P([C(1, 1), D(2), C(3, 2)]), [{ l: 0, r: 0 }, { l: 1, r: null }, { l: 2, r: 2 }]);
+  eq("pairs lone addition", P([C(1, 1), A(2), C(2, 3)]), [{ l: 0, r: 0 }, { l: null, r: 1 }, { l: 2, r: 2 }]);
+  eq("pairs two changes", P([D(1), A(1), C(2, 2), D(3), D(4), A(3)]), [{ l: 0, r: 1 }, { l: 2, r: 2 }, { l: 3, r: 5 }, { l: 4, r: null }]);
+  eq("pairs empty", P([]), []);
+  {
+    // every row is on its own side exactly once, in order, whatever the hunk
+    const rows = [C(1, 1), D(2), D(3), A(2), A(3), A(4), C(4, 5), A(6), D(5), C(6, 7)];
+    const pr = P(rows), left = pr.map((p) => p.l).filter((x) => x !== null), right = pr.map((p) => p.r).filter((x) => x !== null);
+    eq("pairs old side", left, rows.map((r, i) => (r[0] !== "+" ? i : null)).filter((x) => x !== null));
+    eq("pairs new side", right, rows.map((r, i) => (r[0] !== "-" ? i : null)).filter((x) => x !== null));
+  }
 
   if (marked) {
     const text = "# T\n\npara one\nline two\n\n- a\n\n- b\n\n```js\nlet x;\n\nlet y;\n```\n\n[l][r]\n\n[r]: https://example.org\n";

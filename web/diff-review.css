@@ -139,6 +139,21 @@ html.dr-full .dr-grip { display: none; }
 .dr-nowrap .dr-row.dr-del .dr-num { background: linear-gradient(var(--dr-del-n), var(--dr-del-n)), var(--background); }
 .dr-nowrap .dr-remark { position: sticky; inset-inline-start: calc(var(--dr-num-w) + 8px); width: calc(100cqw - var(--dr-num-w) - 24px); margin-inline: calc(var(--dr-num-w) + 8px) 0; box-sizing: border-box; }
 
+/* side by side: a row is two halves (old on the left, new on the right) in one grid row, so wrapped lines keep both sides aligned.
+   A half is the same .dr-row as in the unified layout (number, sign, text); a filler faces an added or a deleted line. Long lines always wrap here. */
+.dr-srow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.dr-half.dr-ctx { background: transparent; }
+.dr-half + .dr-half { border-inline-start: 1px solid var(--dr-line); }
+.dr-fill { background: var(--dr-fill); }
+.dr-body[data-selside="old"] .dr-half[data-side="new"], .dr-body[data-selside="new"] .dr-half[data-side="old"] { user-select: none; }   /* a selection stays on the side where it started */
+.dr-split .dr-remark { margin-inline-end: calc(50% + 12px); }   /* a remark sits under its own half: old on the left, new on the right */
+.dr-split .dr-remark-r { margin-inline: calc(50% + var(--dr-num-w)) 12px; }
+.dr-split .dr-group .dr-remark { margin-inline-end: 0; }   /* the lists of general / outdated / other-work remarks stay full width */
+.dr-split .dr-pretty { padding-inline-start: calc(50% + var(--dr-num-w) + 1.6ch); }
+.dr-viewseg { flex: none; }
+.dr-viewseg button { display: inline-grid; place-items: center; }
+.dr-viewseg button.dr-off { opacity: .45; cursor: not-allowed; }
+
 /* a remark under a line is a card, like threads: a thin border, radius 12 */
 .dr-remark { margin: 6px 12px 8px var(--dr-num-w); padding: 8px 12px; border: 1px solid var(--dr-line); border-radius: var(--radius-lg, 12px); background: var(--background); font: 400 var(--dr-fs)/var(--dr-lh) var(--font, var(--font-ui)); letter-spacing: -0.1px; }
 .dr-remark.dr-outdated { border-color: color-mix(in oklab, var(--warning) 45%, var(--dr-line)); }
@@ -218,7 +233,7 @@ html.dr-full .dr-grip { display: none; }
 /* --- phone: the panel fills the screen (the core draws it that way), large tap targets, a 16px field so Safari does not zoom --- */
 @media (min-width: 761px) and (max-width: 1100px) { html.dr-on .dr-hlabel { display: none; } }   /* the feed is narrow while the panel is open: the header button keeps only the icon and the counter */
 @media (max-width: 760px) {
-  .dr-fullbtn, .dr-grip, .dr-wrapbtn { display: none; }
+  .dr-fullbtn, .dr-grip, .dr-wrapbtn, .dr-viewseg { display: none; }   /* a phone: the panel is narrow, so only the unified layout (the choice itself stays in the browser) */
   .dr-head { padding-inline-end: 8px; }
 }
 @media (pointer: coarse) {

@@ -67,6 +67,23 @@ export function highlightRows(hljs, rows, lang) {
   }
 }
 
+/** Side-by-side layout of one hunk: rows are [type, old_number, new_number, text]; the result is a list of {l, r}, the indexes of
+ * the rows shown on the left (old) and right (new) side of one line, null for an empty filler. Context is on both sides; a run of
+ * deleted lines followed by a run of added ones is paired line by line (the longer run is padded with fillers); a lone deletion or
+ * addition faces a filler. Every row index appears exactly once on the side it belongs to, in order. */
+export function splitPairs(rows) {
+  const out = [];
+  let i = 0;
+  while (i < rows.length) {
+    if (rows[i][0] !== "-" && rows[i][0] !== "+") { out.push({ l: i, r: i }); i++; continue; }
+    const dels = [], adds = [];
+    while (i < rows.length && rows[i][0] === "-") dels.push(i++);
+    while (i < rows.length && rows[i][0] === "+") adds.push(i++);
+    for (let k = 0; k < Math.max(dels.length, adds.length); k++) out.push({ l: dels[k] ?? null, r: adds[k] ?? null });
+  }
+  return out;
+}
+
 /** The indent width of a line in "columns" (tab = 4), at most 40: a hanging indent for wrapped lines. */
 export function indentOf(text) {
   let n = 0;

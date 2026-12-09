@@ -3,7 +3,7 @@
 // (/api/mod/diff-review/…). Syntax highlighting is the page's highlight.js (hl.js), markdown "as rendered" is the page's renderer
 // (markdown.js). The panel's strings are in strings.js, by the page language (hub.lang); the server gets the same language
 // in `lang` with every request, so its errors and notes come in it too.
-import { highlightRows, indentOf, isJson, isMarkdown, langOf, mdBlocks, prettyLine } from "./hl.js";
+import { highlightRows, indentOf, isJson, isMarkdown, langOf, mdBlocks, prettyLine, splitPairs } from "./hl.js";
 import { tr } from "./strings.js";
 
 const BASE = "/api/mod/diff-review";
@@ -45,6 +45,8 @@ const ICONS = {
   comment: '<path d="M3 3.5h10v7H8l-3 2.5v-2.5H3z"/>',
   fmt: '<path d="M6 3H4.5A1 1 0 0 0 3.5 4v2.5a1 1 0 0 1-1 1 1 1 0 0 1 1 1V11a1 1 0 0 0 1 1H6M10 3h1.5a1 1 0 0 1 1 1v2.5a1 1 0 0 0 1 1 1 1 0 0 0-1 1V11a1 1 0 0 1-1 1H10"/>',
   diff: '<path d="M8 3v6M5 6h6M5 12.5h6"/>',
+  unified: '<rect x="2.5" y="2.5" width="11" height="4.5" rx="1"/><rect x="2.5" y="9" width="11" height="4.5" rx="1"/>',
+  split: '<rect x="2.5" y="2.5" width="4.5" height="11" rx="1"/><rect x="9" y="2.5" width="4.5" height="11" rx="1"/>',
 };
 function icon(name, size = 16) {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -68,6 +70,7 @@ const store = {
   set(k, v) { try { v == null ? localStorage.removeItem("diff-review." + k) : localStorage.setItem("diff-review." + k, v); } catch { /* private mode */ } },
 };
 const MIN_W = 320;
+const SPLIT_MIN = 700;   // px of panel width from which side by side fits: two columns of ~45 characters; below it the panel is unified
 
 export default function register(hub) {
   LANG = hub.lang || "en";
@@ -95,6 +98,7 @@ export default function register(hub) {
   const states = new Map();   // session name → panel state
   let width = Number(store.get("width")) || 0;   // px; 0 — the CSS default
   let nowrap = store.get("nowrap") === "1";
+  let split = store.get("split") === "1";   // the owner's choice, unified by default (also at full width); it works only where the panel is wide enough
   let mdFn = null;   // the page's markdown renderer: loaded lazily; without it, a fallback on marked
   import("/static/js/markdown.js").then((m) => { mdFn = m.md; for (const s of states.values()) if (s.open && s.skel) bump(s); }).catch(() => {});
   const hlCache = new Map();   // diff hunk → highlighted lines
@@ -109,6 +113,7 @@ export default function register(hub) {
     }
     return s;
   }
+  const splitOn = (s) => split && !s.narrow;   // side by side is drawn only if chosen and the panel is at least SPLIT_MIN wide
   const showing = (s) => s.open && (!s.ctx?.isOpen || s.ctx.isOpen());
 
   function bump(s) {
@@ -152,6 +157,11 @@ export default function register(hub) {
   function setFull(s, on) {
     s.full = on;
     layout(s);
+    bump(s);
+  }
+  function setSplit(s, on) {
+    split = on;
+    store.set("split", on ? "1" : null);
     bump(s);
   }
   function setNowrap(s, on) {
@@ -351,8 +361,10 @@ export default function register(hub) {
     bump(s);
     paintDock(s, true);
   }
+  // the side of a line: a half of a side-by-side row names it (data-side); in the unified layout deleted lines are old, the rest new
+  const sideOf = (row) => row.dataset.side || (row.dataset.t === "-" ? "old" : "new");
   function tap(s, row) {
-    const side = row.dataset.t === "-" ? "old" : "new";
+    const side = sideOf(row);
     const n = Number(side === "new" ? row.dataset.new : row.dataset.old);
     const e = s.editor;
     if (e && !e.id && e.file === row.dataset.file && e.hunk === row.dataset.hunk && e.side === side) {   // the second touch extends the range
@@ -380,7 +392,7 @@ export default function register(hub) {
   function markPicked(s) {
     const e = s.editor;
     for (const r of s.skel.body.querySelectorAll(".dr-row")) {
-      const side = r.dataset.t === "-" ? "old" : "new";
+      const side = sideOf(r);
       const n = Number(side === "new" ? r.dataset.new : r.dataset.old);
       r.classList.toggle("dr-picked", !!e && !e.id && r.dataset.file === e.file && r.dataset.hunk === e.hunk && side === e.side && n >= e.start && n <= e.end);
     }
@@ -396,8 +408,19 @@ export default function register(hub) {
     pick.hidden = true;
     wrap.append(gripEl(s), head, pick, bar, body, dock);
     wrap.addEventListener("keydown", (ev) => keys(s, ev));
+    // side by side only fits a wide panel: the width is watched (dragging the divider, full width, the window), and the layout follows it
+    body.addEventListener("pointerdown", (ev) => { body.dataset.selside = ev.target.closest?.(".dr-half")?.dataset.side || ""; });   // a text selection stays on the side where it started
     root.replaceChildren(wrap);
     alignHead(wrap);
+    const tight = (w) => w < SPLIT_MIN || window.matchMedia("(max-width: 760px)").matches;   // a phone's full-screen panel is unified whatever its width
+    const fit = () => {
+      const w = wrap.clientWidth;
+      if (!w || !wrap.isConnected) return;
+      const narrow = tight(w);
+      if (narrow !== s.narrow) { s.narrow = narrow; bump(s); }
+    };
+    s.narrow = wrap.clientWidth > 0 && tight(wrap.clientWidth);
+    if (window.ResizeObserver) { wrap._drFit?.disconnect(); wrap._drFit = new ResizeObserver(fit); wrap._drFit.observe(wrap); }
     return { wrap, head, pick, bar, body, dock, ta: null };
   }
 
@@ -471,7 +494,22 @@ export default function register(hub) {
     if (d && !d.error) {   // a remark on the whole diff: an icon in the header, always at hand; the "how to remark" hint is its tooltip
       acts.prepend(iconBtn("comment", `${T("bar.general")}: ${T("bar.general_title")}. ${T("bar.hint")}`, () => startEditor(s, { general: true }), "dr-general-btn"));
     }
-    acts.append(wrapBtn, refresh, fullBtn, iconBtn("close", T("btn.close"), () => close(s)));
+    if (d && !d.error && d.files?.length) {   // Unified | Side by side: two icons in the page's switch; where the panel is too narrow, the second is off with a hint
+      const seg = el("div", "seg dr-viewseg");
+      seg.setAttribute("role", "group");
+      seg.setAttribute("aria-label", T("view.label"));
+      const on = splitOn(s);
+      for (const [mode, tip] of [["unified", T("view.unified")], ["split", s.narrow ? T("view.split_narrow", { px: SPLIT_MIN }) : T("view.split")]]) {
+        const b = button("dr-view-" + mode, null, () => { if (!(mode === "split" && s.narrow)) setSplit(s, mode === "split"); }, tip);
+        b.append(icon(mode, 14));
+        b.setAttribute("aria-pressed", String(mode === "split" ? on : !on));
+        if (mode === "split" && s.narrow) { b.setAttribute("aria-disabled", "true"); b.classList.add("dr-off"); if (split) b.setAttribute("aria-pressed", "false"); }
+        seg.append(b);
+      }
+      acts.append(seg);
+    }
+    if (!splitOn(s)) acts.append(wrapBtn);   // side by side always wraps long lines (the two halves stay aligned)
+    acts.append(refresh, fullBtn, iconBtn("close", T("btn.close"), () => close(s)));
     head.append(acts);
     paintPick(s);
     bar.replaceChildren();
@@ -675,22 +713,24 @@ export default function register(hub) {
       const box = el("div", "dr-lines-in");
       scroller.append(box);
       sec.append(scroller);
-      h.rows.forEach((row, i) => {
+      // one line of the diff: the whole line in the unified layout (side = null) or one half of a side-by-side row ("old" | "new")
+      const lineEl = (row, i, side) => {
         const [t, o, n, text] = row;
-        const r = el("div", "dr-row dr-" + (t === "+" ? "add" : t === "-" ? "del" : "ctx"));
+        const r = el("div", "dr-row dr-" + (t === "+" ? "add" : t === "-" ? "del" : "ctx") + (side ? " dr-half" : ""));
         r.dataset.file = f.path;
         r.dataset.hunk = h.id;
         r.dataset.t = t;
-        if (o !== null) r.dataset.old = o;
-        if (n !== null) r.dataset.new = n;
-        const num = button("dr-num", String(t === "-" ? o : n), () => tap(s, r), T("line.remark"));
+        if (side) r.dataset.side = side;
+        if (o !== null && side !== "new") r.dataset.old = o;
+        if (n !== null && side !== "old") r.dataset.new = n;
+        const num = button("dr-num", String(side ? (side === "old" ? o : n) : t === "-" ? o : n), () => tap(s, r), T("line.remark"));
         num.append(el("span", "dr-plusmark", "+"));
         const code = el("span", "dr-text");
         if (html && html[i] != null) code.innerHTML = html[i]; else code.textContent = text;   // hljs escapes the text
         code.style.setProperty("--ind", indentOf(text) + "ch");
         r.append(num, el("span", "dr-sign", t === " " ? "" : t === "-" ? "−" : "+"), code);
         let pre = null;
-        if (json && t !== "-") {
+        if (json && t !== "-" && side !== "old") {
           const pretty = prettyLine(text);
           if (pretty) {
             const k = `${f.path}\n${h.id}\n${i}`, on = s.pretty.has(k);
@@ -705,13 +745,46 @@ export default function register(hub) {
             }
           }
         }
-        box.append(r);
-        if (pre) box.append(pre);
-        for (const rem of here) {   // a remark sits under the last line of its selection
-          const a = rem.anchor;
-          if ((a.side === "new" ? n : o) === a.end) box.append(remarkCard(s, rem, false));
+        return { r, pre };
+      };
+      const cards = (mine) => {   // remarks sitting under a line: those whose last selected line it is, on that side
+        for (const rem of here) {
+          const a = rem.anchor, row = mine[a.side];
+          if (row && (a.side === "new" ? row[2] : row[1]) === a.end) {
+            const card = remarkCard(s, rem, false);
+            if (splitOn(s) && a.side === "new") card.classList.add("dr-remark-r");   // under its own half
+            box.append(card);
+          }
         }
-      });
+      };
+      if (splitOn(s)) {
+        // side by side: the old version on the left, the new one on the right, aligned by hunk; a filler faces an added or a deleted line
+        for (const { l, r } of splitPairs(h.rows)) {
+          const pair = el("div", "dr-srow");
+          const pres = [];
+          for (const [side, i] of [["old", l], ["new", r]]) {
+            if (i === null) {
+              const fill = el("div", "dr-half dr-fill");
+              fill.dataset.side = side;
+              fill.setAttribute("aria-hidden", "true");
+              pair.append(fill);
+            } else {
+              const { r: half, pre } = lineEl(h.rows[i], i, side);
+              pair.append(half);
+              if (pre) pres.push(pre);
+            }
+          }
+          box.append(pair, ...pres);
+          cards({ old: l === null ? null : h.rows[l], new: r === null ? null : h.rows[r] });
+        }
+      } else {
+        h.rows.forEach((row, i) => {
+          const { r, pre } = lineEl(row, i, null);
+          box.append(r);
+          if (pre) box.append(pre);
+          cards({ old: row[1] === null ? null : row, new: row[2] === null ? null : row });
+        });
+      }
     }
     return sec;
   }
@@ -922,9 +995,10 @@ export default function register(hub) {
     s.ctx = ctx;
     watch(s, ctx.session);
     layout(s);
-    root.classList.toggle("dr-nowrap", nowrap);
-    if (!s.open) { if (s.skel) { root.replaceChildren(); s.skel = null; } return; }
+    if (!s.open) { root.classList.remove("dr-nowrap", "dr-split"); if (s.skel) { root.replaceChildren(); s.skel = null; } return; }
     if (!s.skel || !root.firstChild) { s.skel = skeleton(s, root); s.drawn = -1; paintDock(s); }
+    root.classList.toggle("dr-split", splitOn(s));
+    root.classList.toggle("dr-nowrap", nowrap && !splitOn(s));
     if (s.drawn !== s.rev) {
       s.drawn = s.rev;
       const had = s.skel.wrap.contains(document.activeElement) && !s.skel.dock.contains(document.activeElement);

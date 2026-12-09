@@ -289,6 +289,22 @@ class Remarks(Base):
         with self.assertRaises(StoreError):
             s.delete_remark("s1", r["id"])
 
+    def test_remark_on_the_old_side_of_a_split_row(self):
+        """Side by side lets you pick a line on the left: a deleted line and an unchanged one, with old numbers."""
+        self.edit_a("line 3\n", "THREE\n")
+        s = self.svc()
+        gone = self.remark(s, side="old", start=3, end=3, text="why remove this")
+        self.assertEqual((gone["anchor"]["side"], gone["anchor"]["rows"]), ("old", [["-", "line 3"]]))
+        kept = self.remark(s, side="old", start=2, end=3, text="the context and the deleted line")
+        self.assertEqual(kept["anchor"]["rows"], [[" ", "line 2"], ["-", "line 3"]])
+        v = s.view("s1")
+        self.assertEqual([x["outdated"] for x in v["remarks"]], [False, False])
+        self.assertEqual({x["id"] for x in v["remarks"]}, {gone["id"], kept["id"]})
+        self.edit_a("THREE\n", "TRES\n")   # the new text changed, the old side is the same: the remark stays valid
+        self.assertEqual([x["outdated"] for x in s.view("s1")["remarks"]], [False, False])
+        with self.assertRaises(StoreError):   # there is no old line 100 in the diff
+            self.remark(s, side="old", start=100, end=100)
+
     def test_two_tabs_do_not_overwrite_each_other(self):
         self.edit_a("line 3\n", "THREE\n")
         a, b = self.svc(), self.svc()
@@ -1123,6 +1139,48 @@ class Web(unittest.TestCase):
         icon_rule = re.search(r"\.dr-selbox\s*>\s*\.dr-icon\s*\{([^}]*)\}", css)
         self.assertIsNotNone(icon_rule)
         self.assertIn("pointer-events: none", icon_rule.group(1))
+
+    def main_js(self):
+        with open(os.path.join(HERE, "web", "main.js"), encoding="utf-8") as f:
+            return f.read()
+
+    def test_split_is_the_owners_choice_unified_by_default(self):
+        """Side by side is on only when the owner switched it on (remembered in the browser), also at full width; never by the width alone."""
+        source = self.main_js()
+        self.assertIn('let split = store.get("split") === "1";', source)   # nothing saved → unified
+        self.assertIn('store.set("split", on ? "1" : null)', source)
+        self.assertIn("const splitOn = (s) => split && !s.narrow;", source)
+        self.assertNotRegex(source, r"setFull\([^)]*\)\s*\{[^}]*split")   # full width does not switch the layout by itself
+        self.assertGreaterEqual(len(re.findall(r"splitOn\(s\)", source)), 4)
+
+    def test_split_needs_a_wide_panel_and_never_on_a_phone(self):
+        source = self.main_js()
+        self.assertIn("const SPLIT_MIN = 700;", source)
+        self.assertIn("w < SPLIT_MIN || window.matchMedia(\"(max-width: 760px)\").matches", source)
+        self.assertIn("new ResizeObserver(fit)", source)   # dragging the divider or the window changes the layout by itself
+        self.assertIn('T("view.split_narrow", { px: SPLIT_MIN })', source)   # a hint instead of a silent switch-off
+        self.assertRegex(self.css(), r"@media \(max-width: 760px\)\s*\{[^}]*\.dr-viewseg \{ display: none; \}")
+
+    def test_split_markup_and_the_two_sides_of_a_line(self):
+        """A row is two halves in one grid row; each half is a normal line with its own side and only its own number."""
+        source, css = self.main_js(), self.css()
+        self.assertIn('el("div", "dr-srow")', source)
+        self.assertIn("splitPairs(h.rows)", source)
+        self.assertIn('el("div", "dr-half dr-fill")', source)   # a filler faces an added or a deleted line
+        self.assertIn('if (o !== null && side !== "new") r.dataset.old = o;', source)
+        self.assertIn('if (n !== null && side !== "old") r.dataset.new = n;', source)
+        self.assertIn("row.dataset.side || (", source)   # a tap on a left half is a remark on the old side
+        self.assertRegex(css, r"\.dr-srow \{ display: grid; grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\); \}")
+        self.assertIn('.dr-body[data-selside="old"] .dr-half[data-side="new"]', css)   # a selection does not run across the halves
+        self.assertIn("mode === \"doc\"", source)   # the rendered markdown never goes through the split branch: it returns before the hunks
+
+    def test_the_layout_switch_is_the_pages_segment_and_its_strings_exist_in_both_languages(self):
+        source = self.main_js()
+        self.assertIn('el("div", "seg dr-viewseg")', source)
+        with open(os.path.join(HERE, "web", "strings.js"), encoding="utf-8") as f:
+            strings = f.read()
+        for key in ("view.label", "view.unified", "view.split", "view.split_narrow"):
+            self.assertEqual(strings.count(f'"{key}"'), 2, key)   # en and ru
 
     def test_panel_header_takes_the_page_header_height(self):
         """The line under the panel header continues the line under the session header: the height is measured from the page, not fixed."""
