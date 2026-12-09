@@ -397,7 +397,26 @@ export default function register(hub) {
     wrap.append(gripEl(s), head, pick, bar, body, dock);
     wrap.addEventListener("keydown", (ev) => keys(s, ev));
     root.replaceChildren(wrap);
+    alignHead(wrap);
     return { wrap, head, pick, bar, body, dock, ta: null };
+  }
+
+  // The panel header is as high as the session header on the left, so the line under them is one line (themes set that height their own way,
+  // so it is measured: from the top of the panel to the bottom of the page header). On a narrow screen the panel covers the feed: no alignment.
+  function alignHead(wrap) {
+    wrap._drObs?.disconnect();
+    const page = document.querySelector("main > .head");
+    const sync = () => {
+      const h = page && wrap.isConnected && page.offsetParent ? page.getBoundingClientRect().bottom - wrap.getBoundingClientRect().top : 0;
+      if (h >= 40 && h <= 160 && !window.matchMedia("(max-width: 760px)").matches) wrap.style.setProperty("--dr-head-h", h.toFixed(2) + "px");
+      else wrap.style.removeProperty("--dr-head-h");
+    };
+    sync();
+    if (!page || !window.ResizeObserver) return;
+    const obs = new ResizeObserver(sync);   // the page header changes its height (a theme, a wrapped row), the panel moves (a banner above)
+    obs.observe(page);
+    obs.observe(wrap);
+    wrap._drObs = obs;
   }
 
   // panel keys: j/k — next/previous file, f — full width, Esc — leave full width

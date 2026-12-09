@@ -36,7 +36,8 @@
 html.dr-full .dr-grip { display: none; }
 
 /* --- panel header: title and summary on the left, icons on the right (as in the page's side panels) --- */
-.dr-head { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: 4px 8px 4px 12px; border-bottom: 1px solid var(--border); flex: none; }
+/* --dr-head-h is set by the plugin: the height of the session header on the left (border included), so the line under both is one line */
+.dr-head { display: flex; align-items: center; gap: var(--space-2); box-sizing: border-box; min-height: var(--dr-head-h, 44px); height: var(--dr-head-h, auto); padding: 4px 8px 4px 12px; border-bottom: 1px solid var(--border); flex: none; overflow: hidden; }
 .dr-heading { flex: 1; min-width: 0; display: grid; }
 .dr-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; font-size: var(--dr-fs); line-height: var(--dr-lh); color: var(--dr-t1); }
 .dr-sub { display: flex; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; column-gap: 8px; font-size: var(--dr-fs-s); line-height: var(--dr-lh-s); color: var(--dr-t2); }

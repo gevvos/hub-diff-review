@@ -1124,6 +1124,17 @@ class Web(unittest.TestCase):
         self.assertIsNotNone(icon_rule)
         self.assertIn("pointer-events: none", icon_rule.group(1))
 
+    def test_panel_header_takes_the_page_header_height(self):
+        """The line under the panel header continues the line under the session header: the height is measured from the page, not fixed."""
+        with open(os.path.join(HERE, "web", "main.js"), encoding="utf-8") as f:
+            source = f.read()
+        self.assertIn('document.querySelector("main > .head")', source)
+        self.assertIn('setProperty("--dr-head-h"', source)
+        head_rule = re.search(r"\.dr-head\s*\{([^}]*)\}", self.css())
+        self.assertIsNotNone(head_rule)
+        self.assertIn("height: var(--dr-head-h, auto)", head_rule.group(1))
+        self.assertIn("box-sizing: border-box", head_rule.group(1))
+
     def test_plugin_files_are_in_place_and_wired(self):
         with open(os.path.join(HERE, "module.json"), encoding="utf-8") as f:
             manifest = json.load(f)
