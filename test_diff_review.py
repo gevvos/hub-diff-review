@@ -1174,6 +1174,24 @@ class Web(unittest.TestCase):
         self.assertIn('.dr-body[data-selside="old"] .dr-half[data-side="new"]', css)   # a selection does not run across the halves
         self.assertIn("mode === \"doc\"", source)   # the rendered markdown never goes through the split branch: it returns before the hunks
 
+    def test_big_diffs_are_built_lazily_and_files_are_reused(self):
+        """Tens of thousands of lines must not be built at once: a hunk's lines come in chunks built near the screen (IntersectionObserver),
+        torn down far from it with their height kept, and a file whose signature did not change is the same element on the next paint."""
+        source, css = self.main_js(), self.css()
+        self.assertIn("new IntersectionObserver(", source)
+        self.assertIn("function lazyChunk(s, n, build)", source)
+        self.assertRegex(source, r"const CHUNK = \d+;")
+        self.assertIn("lazyChunk(s,", source)
+        self.assertEqual(source.count("sec._chunks.push(ch)"), 2)   # unified and side by side both go through chunks
+        self.assertIn("function fileCached(", source)
+        self.assertIn("s.fcache.set(f.path", source)
+        self.assertIn("s.fcache.delete(k)", source)   # a file that left the diff does not stay in the cache
+        for part in ("f.hunks || []).map((h) => [h.id", "accepted.has(key(h))", "splitOn(s)", "own, pretty"):
+            self.assertIn(part, source)   # what the drawing depends on: hunk ids, accepted hunks, the layout, the file's remarks
+        self.assertIn("hl()", source)   # the highlighting is asked for when the first chunk of a hunk is built, not for the whole diff
+        self.assertIn("s.skel.body.scrollTop += box.getBoundingClientRect().height - was;", source)   # a chunk above the screen does not move what is read
+        self.assertIn("overflow-anchor: none", css)   # the page's own anchoring would count that shift twice
+
     def test_the_layout_switch_is_the_pages_segment_and_its_strings_exist_in_both_languages(self):
         source = self.main_js()
         self.assertIn('el("div", "seg dr-viewseg")', source)

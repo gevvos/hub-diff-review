@@ -9,6 +9,7 @@
 import os
 import subprocess
 import tempfile
+import threading
 
 from msgs import t as _t
 
@@ -61,12 +62,29 @@ def run(cwd, *args, timeout=TIMEOUT, limit=LIMIT, ok=(0,), filters=True):
     pre = filters_off(cwd) if filters else []
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         try:
-            p = subprocess.run(["git", *SAFE, *pre, *args], cwd=cwd, env=_env(), stdin=subprocess.DEVNULL, stdout=out, stderr=err,
-                               timeout=timeout)
-        except subprocess.TimeoutExpired:
-            raise GitError(_t("git.timeout", cmd=args[0], seconds=timeout))
+            p = subprocess.Popen(["git", *SAFE, *pre, *args], cwd=cwd, env=_env(), stdin=subprocess.DEVNULL, stdout=out, stderr=err)
         except OSError as e:
             raise GitError(_t("git.no_start", error=e))
+        # the timeout is a timer that kills git and the wait itself is a plain blocking one: `subprocess.run(timeout=…)` polls with
+        # sleeps of up to 50 ms, which added tens of milliseconds to each of the several git calls behind every request
+        expired = threading.Event()
+
+        def stop():
+            expired.set()
+            p.kill()
+
+        timer = threading.Timer(timeout, stop)
+        timer.daemon = True
+        timer.start()
+        try:
+            p.wait()
+        finally:
+            timer.cancel()
+            if p.poll() is None:   # an interrupt while waiting: do not leave git running
+                p.kill()
+                p.wait()
+        if expired.is_set():
+            raise GitError(_t("git.timeout", cmd=args[0], seconds=timeout))
         size = out.seek(0, os.SEEK_END)
         out.seek(0)
         data = out.read(limit)

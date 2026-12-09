@@ -29,6 +29,8 @@ const word = (n) => T("remarks", { count: n });
 const place = (a, file) => `${file}:${a.start === a.end ? a.start : `${a.start}–${a.end}`}`;
 const BUSY = /^(busy|starting)$/;
 const statusName = (code) => T("status." + (["U", "A", "D", "M", "R"].includes(code) ? code : "M"));
+const CHUNK = 40;       // lines (or side-by-side rows) in one lazily built piece of a hunk
+const NEAR = "1500px 0px", FAR = "5000px 0px";   // a chunk is built this close to the screen and torn down this far from it
 const BIG_FILE = 800;   // lines in a file above which it is folded by default: the page does not draw thousands of lines at once
 
 // icons: 16 px, stroke in the text colour (currentColor), like the page's icons
@@ -70,6 +72,8 @@ const store = {
   set(k, v) { try { v == null ? localStorage.removeItem("diff-review." + k) : localStorage.setItem("diff-review." + k, v); } catch { /* private mode */ } },
 };
 const MIN_W = 320;
+let rowKnown = false, rowH = 19;   // px of one line: measured on the first built chunk, it sizes the placeholders of the chunks that are not built
+const chunkOf = new WeakMap();   // chunk element → its controls (the observers find the chunk by its element)
 const SPLIT_MIN = 700;   // px of panel width from which side by side fits: two columns of ~45 characters; below it the panel is unified
 
 export default function register(hub) {
@@ -108,7 +112,7 @@ export default function register(hub) {
     if (!s) {
       s = { name, open: false, full: false, data: null, loading: false, error: null, wt: null, count: 0, outdated: 0, rev: 0, drawn: -1, ctx: null,
             busy: null, editor: null, sel: null, msg: "", bad: false, sending: false, opened: new Set(), folded: new Set(), shown: new Set(),
-            doc: new Map(), pretty: new Set(), indexOpen: false, summaryAt: 0, hintGone: null, skel: null, msgTimer: 0 };
+            doc: new Map(), pretty: new Set(), fcache: new Map(), indexOpen: false, summaryAt: 0, hintGone: null, skel: null, msgTimer: 0 };
       states.set(name, s);
     }
     return s;
@@ -648,8 +652,62 @@ export default function register(hub) {
     return box;
   }
 
+  // A piece of a hunk's lines. It is an empty box of the right height until it comes near the screen (IntersectionObserver), then it is
+  // built; far from the screen it is emptied again with its measured height kept, so the page holds a few hundred lines, not tens of thousands.
+  function lazyChunk(s, n, build) {
+    const box = el("div", "dr-chunk dr-chunk-empty");
+    box.style.height = Math.round(n * rowH) + "px";
+    const ch = {
+      el: box, on: false,
+      mat(above) {
+        if (ch.on) return;
+        const was = above ? box.getBoundingClientRect().height : 0;
+        ch.on = true;
+        box.classList.remove("dr-chunk-empty");
+        box.style.height = "";
+        box.replaceChildren(...build());
+        // a chunk above the screen is taller or shorter than its placeholder: the scroll position moves by the difference, so what the
+        // reader sees (and the place a jump landed on) stays where it is
+        if (above && s.skel) s.skel.body.scrollTop += box.getBoundingClientRect().height - was;
+        if (!rowKnown) {   // the real line height sizes the next placeholders; measured once (a measurement forces a layout)
+          const first = box.querySelector(".dr-row");
+          if (first && first.offsetHeight) { rowH = first.offsetHeight; rowKnown = true; }
+        }
+        if (s.editor) markPicked(s);
+      },
+      rel() {
+        if (!ch.on) return;
+        const h = box.getBoundingClientRect().height;
+        ch.on = false;
+        box.replaceChildren();
+        box.classList.add("dr-chunk-empty");
+        box.style.height = Math.round(h) + "px";
+      },
+    };
+    chunkOf.set(box, ch);
+    return ch;
+  }
+  // what a file's drawing depends on: while it is the same, the finished element is reused (a click in one file does not redraw the others)
+  function fileSig(s, f, remarks, accepted) {
+    const key = (h) => `${f.path}\n${h.id}`;
+    const doc = s.doc.get(f.path);
+    const own = remarks.filter((r) => r.file === f.path).map((r) => [r.id, r.text, r.outdated, r.anchor?.hunk_id, r.anchor?.side, r.anchor?.start, r.anchor?.end]);
+    const pretty = [...s.pretty].filter((k) => k.startsWith(f.path + "\n"));
+    return JSON.stringify([f.path, f.status, f.kind, f.add, f.del, (f.hunks || []).map((h) => [h.id, h.rows.length, accepted.has(key(h)), s.opened.has(key(h))]),
+      s.folded.has(f.path), s.shown.has(f.path), doc ? [doc.mode, doc.text != null, doc.error, doc.loading] : 0, !!mdFn, splitOn(s), own, pretty, LANG]);
+  }
+  function fileCached(s, f, remarks, accepted) {
+    const sig = fileSig(s, f, remarks, accepted), hit = s.fcache.get(f.path);
+    if (hit && hit.sig === sig) return hit.el;
+    for (const c of hit?.el._chunks || []) { s.skel?.io?.near.unobserve(c.el); s.skel?.io?.far.unobserve(c.el); chunkOf.delete(c.el); }
+    const el0 = fileEl(s, f, remarks, accepted);
+    s.fcache.set(f.path, { sig, el: el0 });
+    return el0;
+  }
+
   function fileEl(s, f, remarks, accepted) {
     const sec = el("section", "dr-file");
+    sec._chunks = [];
     sec.dataset.path = f.path;
     const rowsN = (f.hunks || []).reduce((n, h) => n + h.rows.length, 0);
     const big = rowsN > BIG_FILE;
@@ -708,7 +766,8 @@ export default function register(hub) {
       sec.append(hh);
       if (ok && !open) continue;
       const here = remarks.filter((r) => !r.outdated && r.file === f.path && r.anchor.hunk_id === h.id);
-      const html = lines(f, h);
+      let html;   // the highlighting of the hunk is made when its first lines come on screen, not for the whole diff at once
+      const hl = () => (html === undefined ? (html = lines(f, h)) : html);
       const scroller = el("div", "dr-lines");   // without wrapping, the lines of one hunk scroll sideways on their own, the headers stay in place
       const box = el("div", "dr-lines-in");
       scroller.append(box);
@@ -726,7 +785,8 @@ export default function register(hub) {
         const num = button("dr-num", String(side ? (side === "old" ? o : n) : t === "-" ? o : n), () => tap(s, r), T("line.remark"));
         num.append(el("span", "dr-plusmark", "+"));
         const code = el("span", "dr-text");
-        if (html && html[i] != null) code.innerHTML = html[i]; else code.textContent = text;   // hljs escapes the text
+        const marked = hl();
+        if (marked && marked[i] != null) code.innerHTML = marked[i]; else code.textContent = text;   // hljs escapes the text
         code.style.setProperty("--ind", indentOf(text) + "ch");
         r.append(num, el("span", "dr-sign", t === " " ? "" : t === "-" ? "−" : "+"), code);
         let pre = null;
@@ -747,43 +807,64 @@ export default function register(hub) {
         }
         return { r, pre };
       };
-      const cards = (mine) => {   // remarks sitting under a line: those whose last selected line it is, on that side
+      const cards = (mine, out) => {   // remarks sitting under a line: those whose last selected line it is, on that side
         for (const rem of here) {
           const a = rem.anchor, row = mine[a.side];
           if (row && (a.side === "new" ? row[2] : row[1]) === a.end) {
             const card = remarkCard(s, rem, false);
             if (splitOn(s) && a.side === "new") card.classList.add("dr-remark-r");   // under its own half
-            box.append(card);
+            out.push(card);
           }
         }
       };
+      // the hunk's lines go in chunks that are built when they come near the screen and torn down when they are far away (lazyChunk)
       if (splitOn(s)) {
         // side by side: the old version on the left, the new one on the right, aligned by hunk; a filler faces an added or a deleted line
-        for (const { l, r } of splitPairs(h.rows)) {
-          const pair = el("div", "dr-srow");
-          const pres = [];
-          for (const [side, i] of [["old", l], ["new", r]]) {
-            if (i === null) {
-              const fill = el("div", "dr-half dr-fill");
-              fill.dataset.side = side;
-              fill.setAttribute("aria-hidden", "true");
-              pair.append(fill);
-            } else {
-              const { r: half, pre } = lineEl(h.rows[i], i, side);
-              pair.append(half);
-              if (pre) pres.push(pre);
+        const pairs = splitPairs(h.rows);
+        for (let a = 0; a < pairs.length; a += CHUNK) {
+          const part = pairs.slice(a, a + CHUNK);
+          const ch = lazyChunk(s, part.length, () => {
+            const out = [];
+            for (const { l, r } of part) {
+              const pair = el("div", "dr-srow");
+              const pres = [];
+              for (const [side, i] of [["old", l], ["new", r]]) {
+                if (i === null) {
+                  const fill = el("div", "dr-half dr-fill");
+                  fill.dataset.side = side;
+                  fill.setAttribute("aria-hidden", "true");
+                  pair.append(fill);
+                } else {
+                  const { r: half, pre } = lineEl(h.rows[i], i, side);
+                  pair.append(half);
+                  if (pre) pres.push(pre);
+                }
+              }
+              out.push(pair, ...pres);
+              cards({ old: l === null ? null : h.rows[l], new: r === null ? null : h.rows[r] }, out);
             }
-          }
-          box.append(pair, ...pres);
-          cards({ old: l === null ? null : h.rows[l], new: r === null ? null : h.rows[r] });
+            return out;
+          });
+          box.append(ch.el);
+          sec._chunks.push(ch);
         }
       } else {
-        h.rows.forEach((row, i) => {
-          const { r, pre } = lineEl(row, i, null);
-          box.append(r);
-          if (pre) box.append(pre);
-          cards({ old: row[1] === null ? null : row, new: row[2] === null ? null : row });
-        });
+        for (let a = 0; a < h.rows.length; a += CHUNK) {
+          const end = Math.min(h.rows.length, a + CHUNK);
+          const ch = lazyChunk(s, end - a, () => {
+            const out = [];
+            for (let i = a; i < end; i++) {
+              const row = h.rows[i];
+              const { r, pre } = lineEl(row, i, null);
+              out.push(r);
+              if (pre) out.push(pre);
+              cards({ old: row[1] === null ? null : row, new: row[2] === null ? null : row }, out);
+            }
+            return out;
+          });
+          box.append(ch.el);
+          sec._chunks.push(ch);
+        }
       }
     }
     return sec;
@@ -941,10 +1022,31 @@ export default function register(hub) {
       body.append(emptyState(T("empty.title"), s.loading ? T("empty.computing") : em?.text || T("empty.default", { base: d.base || T("empty.last") }), s.loading ? null : act));
     } else {
       if (d.files.length > 1) body.append(fileIndex(s, d, here));
-      for (const f of d.files) body.append(fileEl(s, f, here, accepted));
+      const live = new Set();
+      for (const f of d.files) { body.append(fileCached(s, f, here, accepted)); live.add(f.path); }
+      for (const k of s.fcache.keys()) if (!live.has(k)) s.fcache.delete(k);
     }
     body.scrollTop = top;
+    watchChunks(s);
     markPicked(s);
+  }
+
+  // the chunks of the files on the page are watched by two observers (the scroll area is the root): near the screen — build, far — tear down
+  function watchChunks(s) {
+    const sk = s.skel;
+    if (!sk.io && window.IntersectionObserver) {
+      const make = (margin, on) => new IntersectionObserver((list) => {
+        const top = sk.body.getBoundingClientRect().top;   // the real top of the scroll area (the entry's rootBounds includes the margin)
+        for (const e of list) { const ch = chunkOf.get(e.target); if (ch) on(ch, e.isIntersecting, e.boundingClientRect.top < top); }
+      }, { root: sk.body, rootMargin: margin });
+      sk.io = { near: make(NEAR, (ch, yes, above) => { if (yes) ch.mat(above); }), far: make(FAR, (ch, yes) => { if (!yes) ch.rel(); }) };
+    }
+    for (const { el: sec } of s.fcache.values()) {
+      for (const ch of sec._chunks || []) {
+        if (!sk.io) ch.mat();   // no IntersectionObserver: everything is built at once, as before
+        else { sk.io.near.observe(ch.el); sk.io.far.observe(ch.el); }
+      }
+    }
   }
 
   // bottom bar: the remark editor or an offer to leave a remark on the selection
@@ -995,8 +1097,11 @@ export default function register(hub) {
     s.ctx = ctx;
     watch(s, ctx.session);
     layout(s);
-    if (!s.open) { root.classList.remove("dr-nowrap", "dr-split"); if (s.skel) { root.replaceChildren(); s.skel = null; } return; }
-    if (!s.skel || !root.firstChild) { s.skel = skeleton(s, root); s.drawn = -1; paintDock(s); }
+    if (!s.open) { root.classList.remove("dr-nowrap", "dr-split"); if (s.skel) { s.skel.io?.near.disconnect(); s.skel.io?.far.disconnect(); root.replaceChildren(); s.skel = null; } return; }
+    if (!s.skel || !root.firstChild) {
+      s.skel?.io?.near.disconnect(); s.skel?.io?.far.disconnect();
+      s.skel = skeleton(s, root); s.drawn = -1; paintDock(s);
+    }
     root.classList.toggle("dr-split", splitOn(s));
     root.classList.toggle("dr-nowrap", nowrap && !splitOn(s));
     if (s.drawn !== s.rev) {

@@ -62,7 +62,7 @@ html.dr-full .dr-grip { display: none; }
 .dr-bad { color: var(--destructive); }
 
 /* --- body: the file list, remarks, files --- */
-.dr-body { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; outline: 0; font-family: var(--font-code); font-size: var(--dr-fs-code); line-height: 1.5; }
+.dr-body { overflow-anchor: none; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; outline: 0; font-family: var(--font-code); font-size: var(--dr-fs-code); line-height: 1.5; }
 .dr-note { padding: 4px 12px; color: var(--dr-t2); font: 400 var(--dr-fs-s)/var(--dr-lh-s) var(--font, var(--font-ui)); }
 .dr-note.dr-bad { color: var(--destructive); }
 .dr-group { padding: 8px 12px; border-bottom: 1px solid var(--border); font: 400 var(--dr-fs)/var(--dr-lh) var(--font, var(--font-ui)); }
