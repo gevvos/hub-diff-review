@@ -1207,6 +1207,22 @@ class Web(unittest.TestCase):
         self.assertIn("s.skel.body.scrollTop += box.getBoundingClientRect().height - was;", source)   # a chunk above the screen does not move what is read
         self.assertIn("overflow-anchor: none", css)   # the page's own anchoring would count that shift twice
 
+    def test_a_new_remark_glides_to_the_middle_of_the_panel(self):
+        """The form and the saved card come to the middle of the diff area by a smooth scroll of the area (not the window); the focus does
+        not scroll by itself, a redrawn file keeps the heights of its pieces, and a chunk built on the way re-aims the glide."""
+        source = self.main_js()
+        self.assertIn("function glide(s, rectOf)", source)
+        self.assertIn('body.scrollTo({ top: to, behavior: "smooth" })', source)
+        self.assertIn("prefers-reduced-motion: reduce", source)   # no animation then: the scroll position is set at once
+        self.assertIn("glide(s, cardRect(s, e.id || saved?.id))", source)   # after saving, the new (or edited) card
+        self.assertIn("glide(s, pickedRect(s))", source)   # after the form opens, the picked lines
+        self.assertIn("s.skel.ta.focus({ preventScroll: true })", source)
+        self.assertIn("s.glide?.kick()", source)   # a chunk built on the way moves the place: aim again
+        self.assertIn("card.dataset.id = r.id", source)
+        self.assertIn("hit.heights.length === el0._chunks.length", source)   # the redrawn file starts from the old measured heights
+        for ev in ("wheel", "touchstart", "pointerdown", "keydown"):
+            self.assertIn(f'"{ev}"', source)   # the reader's own scrolling stops the glide
+
     def test_the_layout_switch_is_the_pages_segment_and_its_strings_exist_in_both_languages(self):
         source = self.main_js()
         self.assertIn('el("div", "seg dr-viewseg")', source)

@@ -268,6 +268,7 @@ export default function register(hub) {
   }
   function close(s) {
     s.open = false;
+    s.glide = null;
     s.full = false;
     s.editor = null;
     s.ctx?.close?.();
@@ -290,12 +291,14 @@ export default function register(hub) {
     e.error = "";
     paintDock(s);
     try {
-      if (e.id) await post(hub, "/remark/edit", { session: s.name, id: e.id, text });
-      else if (e.general) await post(hub, "/remark", { session: s.name, worktree: s.wt, base: s.data?.base_spec, general: true, text });
-      else await post(hub, "/remark", { session: s.name, worktree: s.wt, base: s.data?.base_spec, file: e.file, side: e.side, start: e.start, end: e.end, text });
+      let saved;
+      if (e.id) saved = await post(hub, "/remark/edit", { session: s.name, id: e.id, text });
+      else if (e.general) saved = await post(hub, "/remark", { session: s.name, worktree: s.wt, base: s.data?.base_spec, general: true, text });
+      else saved = await post(hub, "/remark", { session: s.name, worktree: s.wt, base: s.data?.base_spec, file: e.file, side: e.side, start: e.start, end: e.end, text });
       s.editor = null;
       s.msg = "";
       await load(s);
+      glide(s, cardRect(s, e.id || saved?.id));   // the saved card comes to the middle of the panel
     } catch (err) {
       e.saving = false;
       e.error = err.message;
@@ -364,6 +367,49 @@ export default function register(hub) {
     s.sel = null;
     bump(s);
     paintDock(s, true);
+    // the form is in the bottom bar: bring what the remark is about (the picked lines, or the card being edited) to the middle of the diff area
+    if (id) glide(s, cardRect(s, id)); else if (!p.general) glide(s, pickedRect(s));
+  }
+
+  // --- smooth scroll to a place -------------------------------------------------------------------------------------
+
+  const cardRect = (s, id) => () => {
+    const n = id && s.skel?.body.querySelector(`.dr-remark[data-id="${id}"]`);
+    return n ? n.getBoundingClientRect() : null;
+  };
+  function pickedRect(s) {
+    return () => {
+      const rows = s.skel?.body.querySelectorAll(".dr-row.dr-picked");
+      if (!rows?.length) return null;
+      const a = rows[0].getBoundingClientRect(), z = rows[rows.length - 1].getBoundingClientRect();
+      return { top: a.top, height: z.bottom - a.top };
+    };
+  }
+  // Scrolls the diff area (not the window) smoothly so that the place rectOf() names ends up in the middle of what is visible. The place
+  // may not be drawn yet (the chunk of lines is built a moment later), and every chunk built on the way changes the heights — the
+  // target is recomputed then (kick), or the animation would end next to the place. The reader's own scrolling stops it (see skeleton).
+  function glide(s, rectOf) {
+    const body = s.skel?.body;
+    if (!body) return;
+    const g = s.glide = { tries: 0, pending: false, end: 0, kick: null, aim: null };
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    g.aim = () => {
+      if (s.glide !== g || s.skel?.body !== body) return;
+      const r = rectOf();
+      if (!r) { if (g.tries++ < 20) setTimeout(g.aim, 50); else s.glide = null; return; }
+      const box = body.getBoundingClientRect(), ch = body.clientHeight;
+      const dy = r.height >= ch ? r.top - box.top - 8 : r.top + r.height / 2 - (box.top + ch / 2);   // a place taller than the area: its top
+      const to = Math.max(0, Math.min(body.scrollHeight - ch, body.scrollTop + dy));
+      if (calm) body.scrollTop = to;
+      else {
+        if (Math.abs(dy) > 2.5 * ch) body.scrollTop = Math.max(0, to - Math.sign(dy) * 1.5 * ch);   // far away: come close at once, glide the rest
+        body.scrollTo({ top: to, behavior: "smooth" });
+      }
+      clearTimeout(g.end);
+      g.end = setTimeout(() => { if (s.glide === g) s.glide = null; }, 1200);
+    };
+    g.kick = () => { if (!g.pending) { g.pending = true; setTimeout(() => { g.pending = false; g.aim(); }, 0); } };
+    g.aim();
   }
   // the side of a line: a half of a side-by-side row names it (data-side); in the unified layout deleted lines are old, the rest new
   const sideOf = (row) => row.dataset.side || (row.dataset.t === "-" ? "old" : "new");
@@ -414,6 +460,7 @@ export default function register(hub) {
     wrap.addEventListener("keydown", (ev) => keys(s, ev));
     // side by side only fits a wide panel: the width is watched (dragging the divider, full width, the window), and the layout follows it
     body.addEventListener("pointerdown", (ev) => { body.dataset.selside = ev.target.closest?.(".dr-half")?.dataset.side || ""; });   // a text selection stays on the side where it started
+    for (const ev of ["wheel", "touchstart", "pointerdown", "keydown"]) body.addEventListener(ev, () => { s.glide = null; }, { passive: true });   // the reader scrolls themselves: stop gliding
     root.replaceChildren(wrap);
     alignHead(wrap);
     const tight = (w) => w < SPLIT_MIN || window.matchMedia("(max-width: 760px)").matches;   // a phone's full-screen panel is unified whatever its width
@@ -611,6 +658,7 @@ export default function register(hub) {
 
   function remarkCard(s, r, old) {
     const card = el("div", "dr-remark" + (r.outdated ? " dr-outdated" : ""));
+    card.dataset.id = r.id;   // glide() finds a freshly saved or edited card by it
     const top = el("div", "dr-remark-top");
     top.append(icon("comment", 14), el("span", "dr-where", r.kind === "general" ? T("dock.general") : place(r.anchor, r.file)));
     if (r.outdated) top.append(el("span", "dr-tag", T("remark.outdated")));
@@ -659,6 +707,7 @@ export default function register(hub) {
     box.style.height = Math.round(n * rowH) + "px";
     const ch = {
       el: box, on: false,
+      height() { return ch.on ? box.getBoundingClientRect().height : parseFloat(box.style.height) || 0; },
       mat(above) {
         if (ch.on) return;
         const was = above ? box.getBoundingClientRect().height : 0;
@@ -669,6 +718,7 @@ export default function register(hub) {
         // a chunk above the screen is taller or shorter than its placeholder: the scroll position moves by the difference, so what the
         // reader sees (and the place a jump landed on) stays where it is
         if (above && s.skel) s.skel.body.scrollTop += box.getBoundingClientRect().height - was;
+        s.glide?.kick();   // a smooth scroll to a place is on its way: the place has moved, aim again
         if (!rowKnown) {   // the real line height sizes the next placeholders; measured once (a measurement forces a layout)
           const first = box.querySelector(".dr-row");
           if (first && first.offsetHeight) { rowH = first.offsetHeight; rowKnown = true; }
@@ -701,7 +751,11 @@ export default function register(hub) {
     if (hit && hit.sig === sig) return hit.el;
     for (const c of hit?.el._chunks || []) { s.skel?.io?.near.unobserve(c.el); s.skel?.io?.far.unobserve(c.el); chunkOf.delete(c.el); }
     const el0 = fileEl(s, f, remarks, accepted);
-    s.fcache.set(f.path, { sig, el: el0 });
+    // the file is drawn again (a remark was added): its pieces are empty boxes, and boxes of estimated heights would put the lines the reader
+    // looks at somewhere else — the heights the old pieces had (measured before the repaint, see paintBody) are carried over
+    const split = splitOn(s);
+    if (hit?.heights && hit.split === split && hit.heights.length === el0._chunks.length) el0._chunks.forEach((c, i) => { c.el.style.height = Math.round(hit.heights[i]) + "px"; });
+    s.fcache.set(f.path, { sig, el: el0, split });
     return el0;
   }
 
@@ -964,6 +1018,7 @@ export default function register(hub) {
 
   function paintBody(s) {
     const { body } = s.skel, d = s.data, top = body.scrollTop;
+    for (const hit of s.fcache.values()) hit.heights = (hit.el._chunks || []).map((c) => c.height());   // while the pieces are still on the page
     body.replaceChildren();
     if (s.error) {
       body.append(emptyState(T("err.title"), s.error, button("btn", T("err.retry"), () => load(s))));
@@ -1088,7 +1143,7 @@ export default function register(hub) {
     const had = document.activeElement === s.skel.ta;   // a redraw must not take focus from someone who is typing
     dock.replaceChildren(row, s.skel.ta, keysHint);
     if (e.error) { const m = el("div", "dr-msg dr-bad", e.error); m.setAttribute("role", "alert"); dock.append(m); }
-    if (focus || had) s.skel.ta.focus();
+    if (focus || had) s.skel.ta.focus({ preventScroll: true });   // the diff scrolls by glide(), not by the browser
     markPicked(s);
   }
 
