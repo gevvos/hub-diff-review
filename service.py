@@ -139,6 +139,17 @@ class Service:
                 raise StoreError(400, str(e))
             if spec == "task" and not w["base_specs"]:
                 raise StoreError(400, _t("service.task_base_only"))
+        elif prefs["last_base"]:
+            # the basis chosen last, in any work of this session, is the one that comes up on a work the owner has not chosen for yet
+            # (and after a reload); where it does not fit this work, the default is shown with a note
+            try:
+                spec = bases.parse(prefs["last_base"])
+            except bases.BaseError:
+                spec = None
+            if spec == "task" and not w["base_specs"]:
+                spec = None
+            if spec is None:
+                spec, note = default, _t("service.last_base_na", base=prefs["last_base"])
         else:
             spec = prefs["bases"].get(w["path"]) or default
             try:
@@ -165,20 +176,24 @@ class Service:
 
     def _target(self, w, spec, prefs_fallback=True):
         """(what to compare, label, note). A failure of the remembered basis (the branch was deleted) does not break the panel: we take the copy's default."""
+        return self._shown(w, spec, prefs_fallback)[:3]
+
+    def _shown(self, w, spec, prefs_fallback=True):
+        """(what to compare, label, note, the basis that is really shown): the same, and the basis the panel falls back to."""
         try:
-            return bases.resolve(w["path"], spec, w["base_specs"], w["first_ts"])
+            return (*bases.resolve(w["path"], spec, w["base_specs"], w["first_ts"]), spec)
         except bases.BaseError as e:
             if not prefs_fallback:
                 raise StoreError(400, str(e))
             default = self._default(w)
             got = bases.resolve(w["path"], default, w["base_specs"], w["first_ts"])
-            return got[0], got[1], _t("service.default_shown", error=e)
+            return got[0], got[1], _t("service.default_shown", error=e), default
 
     # --- the panel ----------------------------------------------------------------------------------------------------
 
     def view(self, session, worktree=None, base=None):
         rec = self.known(session)
-        col, w, spec, _ = self._pick(session, rec, worktree, base, remember=False)
+        col, w, spec, pick_note = self._pick(session, rec, worktree, base, remember=False)
         saved = self.store.view(session)
         out = {"session": session, "worktrees": [], "files": [], "notes": [], "error": None, "ts": time.time(),
                "journal": self.journal.history, **saved}
@@ -196,7 +211,8 @@ class Service:
         out["bases"] = [{"id": i, "label": l} for i, l in base_options() if i != "task" or w["base_specs"]]
         out["base_spec"] = spec
         try:
-            target, label, note = self._target(w, spec, prefs_fallback=not base)   # a choice from the page with a wrong basis is a refusal, a remembered one falls back to the default
+            target, label, note, spec = self._shown(w, spec, prefs_fallback=not base)   # a choice from the page with a wrong basis is a refusal, a remembered one falls back to the default
+            out["base_spec"] = spec   # the drop-down shows the basis that is really on screen
             diff = diffmodel.compute(w["path"], target)
         except gitrun.GitError as e:
             out["error"] = _t("service.git_error", error=e)
@@ -204,7 +220,7 @@ class Service:
         if worktree or base:   # we remember only a choice that could be shown
             self.store.set_prefs(session, work=w["path"] if worktree else None, base=spec if base else None, path=w["path"])
         out.update(base=label, mode="base" if spec == "task" else "head", files=diff["files"],
-                   notes=diff["notes"] + ([note] if note else []))
+                   notes=diff["notes"] + [n for n in (pick_note, note) if n])
         if col["skipped"]:
             out["notes"].append(self._skipped_note(col))
         if not diff["files"]:

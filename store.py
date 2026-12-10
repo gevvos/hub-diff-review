@@ -78,11 +78,12 @@ class Store:
     # --- choice of work and basis: per session and copy --------------------------------------------------------------
 
     def prefs(self, session):
-        """{"work": path of the last chosen copy | None, "bases": {copy path: basis}}."""
+        """{"work": path of the last chosen copy | None, "bases": {copy path: basis}, "last_base": the basis chosen last | None}."""
         p = self.load(session).get("prefs")
         p = p if isinstance(p, dict) else {}
         bases = p.get("bases") if isinstance(p.get("bases"), dict) else {}
-        return {"work": p.get("work") if isinstance(p.get("work"), str) else None, "bases": bases}
+        return {"work": p.get("work") if isinstance(p.get("work"), str) else None, "bases": bases,
+                "last_base": p.get("last_base") if isinstance(p.get("last_base"), str) and p.get("last_base") else None}
 
     def set_prefs(self, session, work=None, base=None, path=None):
         """Remember the chosen copy work and/or the basis base for the copy path; written only if something changed."""
@@ -93,6 +94,8 @@ class Store:
             changed = False
             if work and p.get("work") != work:
                 p["work"], changed = work, True
+            if base and p.get("last_base") != base:
+                p["last_base"], changed = base, True
             if base and path and bases.get(path) != base:
                 bases.pop(path, None)
                 bases[path] = base

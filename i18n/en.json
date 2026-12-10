@@ -71,6 +71,7 @@
   "service.find_many": "Several equal matches — pick one",
   "service.find_none": "Nothing found for the query — showing the current work",
   "service.git_error": "git: {error}",
+  "service.last_base_na": "The basis you chose last (“{base}”) does not fit this work: showing the default changes",
   "service.lines_missing": "The chosen lines are not in the diff (no more than {max} in a row, in one hunk)",
   "service.need_hunk": "A file and a hunk id are required",
   "service.need_relative": "A relative path inside the copy is required",

@@ -993,12 +993,31 @@ class Bases(WorksBase):
         s.view("lead", self.webapp, "last")
         self.assertEqual(s.view("lead")["base_spec"], "last")   # without parameters — as chosen
         self.assertEqual(s.view("lead")["worktree"], self.webapp)
-        self.assertEqual(self.svc().view("lead", self.projects["backend"])["base_spec"], "head")   # another copy — its own default
         self.set_sessions({"lead": {"cwd": self.hub}, "other": {"cwd": self.hub}})
         self.assertEqual(self.svc().view("other", self.webapp)["base_spec"], "head")   # another session — its own
         self.assertEqual(self.svc().view("lead")["base_spec"], "last")
         s.view("lead", self.webapp, "ref:v-bump")
         self.assertEqual(self.svc().view("lead")["base_spec"], "ref:v-bump")
+
+    def test_the_basis_chosen_last_follows_the_session_to_another_work(self):
+        """A work the owner has not chosen a basis for takes the one chosen last in the session (also after the service is built again,
+        as after a reload); where it does not fit, the default comes with a note."""
+        backend = self.projects["backend"]
+        self.svc().view("lead", self.webapp, "last")
+        v = self.svc().view("lead", backend)   # another work: the basis chosen last, not its own default
+        self.assertEqual((v["base_spec"], v["worktree"]), ("last", backend))
+        self.assertFalse(any("does not fit" in n for n in v["notes"]))
+        self.svc().view("lead", self.webapp, "ref:v-bump")   # a tag that exists only in the first repository
+        v = self.svc().view("lead", backend)
+        self.assertIsNone(v["error"])
+        self.assertTrue(any("v-bump" in n and "default" in n for n in v["notes"]), v["notes"])
+        self.assertEqual(v["base_spec"], "head")   # the drop-down shows what is really on screen, not the basis that did not fit
+        self.svc().store.set_prefs("lead", base="task")   # "the executor's base" fits only a copy that has one
+        v = self.svc().view("lead", self.webapp)
+        self.assertEqual(v["base_spec"], "session")   # this copy's default (clean, everything committed)
+        self.assertTrue(any("does not fit this work" in n and "task" in n for n in v["notes"]), v["notes"])
+        self.assertEqual(self.svc().view("lead", self.webapp, "head")["base_spec"], "head")   # an explicit choice clears the note
+        self.assertFalse(any("does not fit" in n for n in self.svc().view("lead", self.webapp)["notes"]))
 
     def test_a_remembered_branch_that_was_deleted_does_not_break_the_panel(self):
         git(self.webapp, "branch", "tmp")
@@ -1007,6 +1026,7 @@ class Bases(WorksBase):
         v = self.svc().view("lead")
         self.assertIsNone(v["error"])
         self.assertTrue(any("tmp" in n for n in v["notes"]))
+        self.assertNotEqual(v["base_spec"], "ref:tmp")
 
     def test_a_remark_uses_the_chosen_base(self):
         s = self.svc()
@@ -1152,6 +1172,18 @@ class Web(unittest.TestCase):
         self.assertIn("const splitOn = (s) => split && !s.narrow;", source)
         self.assertNotRegex(source, r"setFull\([^)]*\)\s*\{[^}]*split")   # full width does not switch the layout by itself
         self.assertGreaterEqual(len(re.findall(r"splitOn\(s\)", source)), 4)
+
+    def test_view_settings_are_one_value_for_all_sessions_and_survive_a_reload(self):
+        """Layout (unified / side by side), line wrapping and full width are kept in the browser once, not per session: a session opened
+        later or after a reload gets them as they were left."""
+        source = self.main_js()
+        for k in ("split", "nowrap", "full"):
+            self.assertIn(f'let {k} = store.get("{k}") === "1";', source)
+        for call in ('store.set("split", on ? "1" : null)', 'store.set("nowrap", on ? "1" : null)', 'store.set("full", on ? "1" : null)'):
+            self.assertIn(call, source)
+        self.assertNotIn("s.full", source)   # not a per-session field any more; closing the panel does not reset it
+        self.assertIn("const staleOthers = (s) =>", source)   # the panels of other open sessions are drawn again with the new value
+        self.assertEqual(source.count("staleOthers(s);"), 3)
 
     def test_split_needs_a_wide_panel_and_never_on_a_phone(self):
         source = self.main_js()

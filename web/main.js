@@ -102,6 +102,7 @@ export default function register(hub) {
   const states = new Map();   // session name → panel state
   let width = Number(store.get("width")) || 0;   // px; 0 — the CSS default
   let nowrap = store.get("nowrap") === "1";
+  let full = store.get("full") === "1";   // full width: one value for all sessions, kept across reloads; the panel opens like it was left
   let split = store.get("split") === "1";   // the owner's choice, unified by default (also at full width); it works only where the panel is wide enough
   let mdFn = null;   // the page's markdown renderer: loaded lazily; without it, a fallback on marked
   import("/static/js/markdown.js").then((m) => { mdFn = m.md; for (const s of states.values()) if (s.open && s.skel) bump(s); }).catch(() => {});
@@ -110,7 +111,7 @@ export default function register(hub) {
   function st(name) {
     let s = states.get(name);
     if (!s) {
-      s = { name, open: false, full: false, data: null, loading: false, error: null, wt: null, count: 0, outdated: 0, rev: 0, drawn: -1, ctx: null,
+      s = { name, open: false, data: null, loading: false, error: null, wt: null, count: 0, outdated: 0, rev: 0, drawn: -1, ctx: null,
             busy: null, editor: null, sel: null, msg: "", bad: false, sending: false, opened: new Set(), folded: new Set(), shown: new Set(),
             doc: new Map(), pretty: new Set(), fcache: new Map(), indexOpen: false, summaryAt: 0, hintGone: null, skel: null, msgTimer: 0 };
       states.set(name, s);
@@ -144,7 +145,7 @@ export default function register(hub) {
   function layout(s) {
     const R = document.documentElement, on = !!s && showing(s);
     R.classList.toggle("dr-on", on);
-    R.classList.toggle("dr-full", on && s.full);
+    R.classList.toggle("dr-full", on && full);
     if (width) R.style.setProperty("--dr-w", width + "px"); else R.style.removeProperty("--dr-w");
   }
   const roomFor = () => {
@@ -158,19 +159,25 @@ export default function register(hub) {
     if (!keep) store.set("width", width || null);
     layout(s);
   }
+  // the view settings are shared by all sessions: the other sessions' panels (open, not on screen now) are drawn again when they come back
+  const staleOthers = (s) => { for (const o of states.values()) if (o !== s && o.open) o.rev++; };
   function setFull(s, on) {
-    s.full = on;
+    full = on;
+    staleOthers(s);
+    store.set("full", on ? "1" : null);
     layout(s);
     bump(s);
   }
   function setSplit(s, on) {
     split = on;
     store.set("split", on ? "1" : null);
+    staleOthers(s);
     bump(s);
   }
   function setNowrap(s, on) {
     nowrap = on;
     store.set("nowrap", on ? "1" : null);
+    staleOthers(s);
     bump(s);
   }
 
@@ -269,7 +276,6 @@ export default function register(hub) {
   function close(s) {
     s.open = false;
     s.glide = null;
-    s.full = false;
     s.editor = null;
     s.ctx?.close?.();
     layout(s);
@@ -497,7 +503,7 @@ export default function register(hub) {
   function keys(s, ev) {
     const tag = ev.target?.tagName;
     if (tag === "TEXTAREA" || tag === "INPUT" || tag === "SELECT" || ev.metaKey || ev.ctrlKey || ev.altKey) return;
-    if (ev.key === "Escape" && s.full) { ev.preventDefault(); setFull(s, false); return; }
+    if (ev.key === "Escape" && full) { ev.preventDefault(); setFull(s, false); return; }
     if (ev.target?.classList?.contains("dr-grip")) return;
     const files = [...s.skel.body.querySelectorAll(".dr-file")];
     if ((ev.key === "j" || ev.key === "k") && files.length) {
@@ -507,7 +513,7 @@ export default function register(hub) {
       const to = ev.key === "j" ? below[0] : above[above.length - 1];
       to?.scrollIntoView({ block: "start" });
       to?.querySelector(".dr-fold")?.focus({ preventScroll: true });
-    } else if (ev.key === "f") { ev.preventDefault(); setFull(s, !s.full); }
+    } else if (ev.key === "f") { ev.preventDefault(); setFull(s, !full); }
   }
 
   function stats(d) {
@@ -539,8 +545,8 @@ export default function register(hub) {
     const acts = el("div", "dr-acts");
     const wrapBtn = iconBtn("wrap", nowrap ? T("btn.wrap_on") : T("btn.wrap_off"), () => setNowrap(s, !nowrap), "dr-wrapbtn");
     wrapBtn.setAttribute("aria-pressed", String(!nowrap));
-    const fullBtn = iconBtn(s.full ? "shrink" : "expand", s.full ? T("btn.full_off") : T("btn.full_on"), () => setFull(s, !s.full), "dr-fullbtn");
-    fullBtn.setAttribute("aria-pressed", String(s.full));
+    const fullBtn = iconBtn(full ? "shrink" : "expand", full ? T("btn.full_off") : T("btn.full_on"), () => setFull(s, !full), "dr-fullbtn");
+    fullBtn.setAttribute("aria-pressed", String(full));
     const refresh = iconBtn("refresh", T("btn.recalc"), () => load(s), s.loading ? "dr-spin" : "");
     if (d && !d.error) {   // a remark on the whole diff: an icon in the header, always at hand; the "how to remark" hint is its tooltip
       acts.prepend(iconBtn("comment", `${T("bar.general")}: ${T("bar.general_title")}. ${T("bar.hint")}`, () => startEditor(s, { general: true }), "dr-general-btn"));
